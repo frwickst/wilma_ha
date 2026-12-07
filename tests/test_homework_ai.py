@@ -94,6 +94,8 @@ async def test_ai_homework_bootstrap_incremental_and_persistence(
 
     async def fake_ai(data: dict[str, Any]) -> dict[str, Any]:
         assert data["entity_id"] == "ai_task.google_ai_task"
+        if "merges_json" in (data.get("structure") or {}):
+            return {"data": {"merges_json": "[]"}}
         instructions = data["instructions"]
         extracted: list[dict[str, Any]] = []
         if '"source_id": "20"' in instructions:
@@ -150,10 +152,13 @@ async def test_ai_homework_bootstrap_incremental_and_persistence(
     await _setup(hass, mock_config_entry)
 
     # Bootstrap analyzed messages 20 and 10 (not 40-day-old message 5) + lesson-diary homework
-    assert len(ai_calls) == 1
-    assert '"source_id": "20"' in ai_calls[0]["instructions"]
-    assert '"source_id": "10"' in ai_calls[0]["instructions"]
-    assert '"source_id": "5"' not in ai_calls[0]["instructions"]
+    extract_calls = [c for c in ai_calls if "tasks_json" in (c.get("structure") or {})]
+    dedup_calls = [c for c in ai_calls if "merges_json" in (c.get("structure") or {})]
+    assert len(extract_calls) == 1
+    assert len(dedup_calls) == 1
+    assert '"source_id": "20"' in extract_calls[0]["instructions"]
+    assert '"source_id": "10"' in extract_calls[0]["instructions"]
+    assert '"source_id": "5"' not in extract_calls[0]["instructions"]
 
     entities = er.async_get(hass)
     entity_id = entities.async_get_entity_id("sensor", DOMAIN, "test_345_homework_summary")
@@ -177,23 +182,25 @@ async def test_ai_homework_bootstrap_incremental_and_persistence(
     # Subsequent poll with no new messages or homework does NOT call AI again
     coordinator = mock_config_entry.runtime_data
     await coordinator.async_refresh()
-    assert len(ai_calls) == 1
+    assert len(ai_calls) == 2
 
-    # When a new message arrives, ONLY that new message is sent to AI
+    # When a new message arrives, ONLY that new message is sent to AI (followed by dedup)
     messages.insert(0, make_message(30, "English words", days_ago=0))
     await coordinator.async_refresh()
-    assert len(ai_calls) == 2
-    assert '"source_id": "30"' in ai_calls[1]["instructions"]
-    assert '"source_id": "20"' not in ai_calls[1]["instructions"]
+    extract_calls = [c for c in ai_calls if "tasks_json" in (c.get("structure") or {})]
+    assert len(extract_calls) == 2
+    assert '"source_id": "30"' in extract_calls[1]["instructions"]
+    assert '"source_id": "20"' not in extract_calls[1]["instructions"]
 
     state = hass.states.get(entity_id)
     assert state.state == "4"
     assert any(t["task"] == "Lär dig orden" for t in state.attributes["tasks"])
 
     # Reloading persists processed IDs and tasks without re-calling AI
+    calls_before_reload = len(ai_calls)
     assert await hass.config_entries.async_reload(mock_config_entry.entry_id)
     await hass.async_block_till_done()
-    assert len(ai_calls) == 2
+    assert len(ai_calls) == calls_before_reload
     reloaded_state = hass.states.get(entity_id)
     assert reloaded_state.state == "4"
 
@@ -205,7 +212,8 @@ async def test_ai_homework_bootstrap_incremental_and_persistence(
         blocking=True,
         return_response=True,
     )
-    assert len(ai_calls) == 3
+    extract_calls = [c for c in ai_calls if "tasks_json" in (c.get("structure") or {})]
+    assert len(extract_calls) == 3
     assert result["ai_enabled"] is True
     assert result["upcoming_count"] == 4
     assert "Lär dig orden" in result["summary_markdown"]
@@ -280,6 +288,77 @@ async def test_ai_homework_skips_guardian_messages(
     assert len(ai_calls) == 1
     assert '"source_id": "78"' in ai_calls[0]["instructions"]
     assert '"source_id": "77"' not in ai_calls[0]["instructions"]
+
+
+async def test_ai_homework_deduplication_merges_and_preserves_url_and_done(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_client: MagicMock,
+) -> None:
+    party_day = iso_day(2)
+    hw_key = f"50|2|{iso_day(-1)}"
+    messages = [make_message(55, "Julfest kl 18", days_ago=1)]
+    mock_client.get_messages = AsyncMock(return_value=messages)
+
+    async def fake_ai(data: dict[str, Any]) -> dict[str, Any]:
+        if "merges_json" in (data.get("structure") or {}):
+            return {
+                "data": {
+                    "merges_json": json.dumps(
+                        [
+                            {
+                                "keep_id": f"homework:{hw_key}:0",
+                                "drop_ids": ["message:55:0"],
+                                "due_date": party_day,
+                                "subject": "Julfest",
+                                "task": "Julfest kl. 18.00, samling 17.50 i egen klass",
+                            }
+                        ]
+                    )
+                }
+            }
+        return {
+            "data": {
+                "tasks_json": json.dumps(
+                    [
+                        {
+                            "source_id": "55",
+                            "due_date": party_day,
+                            "subject": "Julfest",
+                            "task": "Julfest kl. 18.00",
+                        },
+                        {
+                            "source_id": hw_key,
+                            "due_date": party_day,
+                            "subject": "Musik",
+                            "task": "Julfest kl 18, samling 17.50",
+                        },
+                    ]
+                )
+            }
+        }
+
+    ai_calls = _register_fake_ai_task(hass, fake_ai)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Wilma (testuser)",
+        data=dict(mock_config_entry.data),
+        options={CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task"},
+        unique_id=mock_config_entry.unique_id,
+        entry_id=mock_config_entry.entry_id,
+    )
+    await _setup(hass, entry)
+
+    assert len(ai_calls) == 2
+    entities = er.async_get(hass)
+    entity_id = entities.async_get_entity_id("sensor", DOMAIN, "test_345_homework_summary")
+    state = hass.states.get(entity_id)
+    assert state.state == "1"
+    tasks = state.attributes["tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["task"] == "Julfest kl. 18.00, samling 17.50 i egen klass"
+    # Kept the Wilma message URL from the dropped duplicate
+    assert tasks[0]["url"].endswith("/!12345/messages/55")
 
 
 async def test_ai_homework_failure_records_partial_error_without_breaking_update(

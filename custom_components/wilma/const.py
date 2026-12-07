@@ -13,7 +13,7 @@ CONF_HOMEWORK_AI_LOOKBACK_DAYS = "homework_ai_lookback_days"
 
 DEFAULT_SCAN_INTERVAL_MINUTES = 30
 DEFAULT_RECENT_THRESHOLD_HOURS = 24
-DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS = 14
+DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS = 7
 
 # On first setup, only messages this recent get their content fetched (which marks them as
 # read in Wilma); older messages are recorded as already seen.
@@ -38,7 +38,8 @@ MAX_SEEN_EXAM_IDS = 500
 SEEN_HOMEWORK_RETENTION = timedelta(days=400)
 # AI homework extraction bounds
 MAX_HOMEWORK_AI_BOOTSTRAP_MESSAGES = 25
-HOMEWORK_TASK_RETENTION_DAYS = 14
+HOMEWORK_TASK_RETENTION_DAYS = 7
+HOMEWORK_DEDUP_LOOKBACK_DAYS = 7
 MAX_HOMEWORK_TASKS = 40
 
 # Sizes of list attributes, which keep the attributes well under the recorder's 16 KB limit

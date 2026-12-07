@@ -79,6 +79,7 @@ from .const import (
 )
 from .homework_ai import (
     HomeworkSourceItem,
+    async_deduplicate_homework_tasks,
     async_extract_homework_tasks,
     merge_and_prune_tasks,
     summarize_homework,
@@ -1513,9 +1514,26 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             return
 
         replaced_ids = {item.source_id for item in items} | cleared_source_ids
-        state.ai_homework_tasks = merge_and_prune_tasks(
+        merged = merge_and_prune_tasks(
             state.ai_homework_tasks, extracted, replaced_ids, today
         )
+        if extracted and len(merged) >= 2:
+            try:
+                merged, state.dismissed_homework_ids = (
+                    await async_deduplicate_homework_tasks(
+                        self.hass,
+                        ai_entity,
+                        student.name,
+                        today,
+                        merged,
+                        state.dismissed_homework_ids,
+                    )
+                )
+            except HomeAssistantError as err:
+                _LOGGER.warning(
+                    "Could not deduplicate AI homework for %s: %s", student.name, err
+                )
+        state.ai_homework_tasks = merged
         state.ai_processed_message_ids = (
             set(state.ai_processed_message_ids or ()) | new_msg_ids
         )
@@ -1568,9 +1586,28 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                     self.hass, ai_entity or "", p_student.name, p_today, items
                 )
                 replaced_ids = {item.source_id for item in items} | cleared_ids
-                p_state.ai_homework_tasks = merge_and_prune_tasks(
+                merged = merge_and_prune_tasks(
                     p_state.ai_homework_tasks, extracted, replaced_ids, p_today
                 )
+                if extracted and len(merged) >= 2:
+                    try:
+                        merged, p_state.dismissed_homework_ids = (
+                            await async_deduplicate_homework_tasks(
+                                self.hass,
+                                ai_entity or "",
+                                p_student.name,
+                                p_today,
+                                merged,
+                                p_state.dismissed_homework_ids,
+                            )
+                        )
+                    except HomeAssistantError as err:
+                        _LOGGER.warning(
+                            "Could not deduplicate AI homework for %s: %s",
+                            p_student.name,
+                            err,
+                        )
+                p_state.ai_homework_tasks = merged
                 p_state.ai_processed_message_ids = (
                     set(p_state.ai_processed_message_ids or ()) | msg_ids
                 )
