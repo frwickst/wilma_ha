@@ -8,9 +8,12 @@ CONF_PASSWORD = "password"
 CONF_SERVER_URL = "server_url"
 CONF_SCAN_INTERVAL_MINUTES = "scan_interval_minutes"
 CONF_RECENT_THRESHOLD_HOURS = "recent_threshold_hours"
+CONF_HOMEWORK_AI_TASK_ENTITY = "homework_ai_task_entity"
+CONF_HOMEWORK_AI_LOOKBACK_DAYS = "homework_ai_lookback_days"
 
 DEFAULT_SCAN_INTERVAL_MINUTES = 30
 DEFAULT_RECENT_THRESHOLD_HOURS = 24
+DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS = 14
 
 # On first setup, only messages this recent get their content fetched (which marks them as
 # read in Wilma); older messages are recorded as already seen.
@@ -18,6 +21,8 @@ INITIAL_MESSAGE_LOOKBACK = timedelta(days=7)
 # Upper bound on content fetches per update, each of which marks a message as read
 MAX_CONTENT_FETCHES_PER_UPDATE = 10
 MAX_STORED_MESSAGES = 50
+DEFAULT_MESSAGE_LIST_LIMIT = 20
+MAX_MESSAGE_LIST_LIMIT = 200
 # Upper bound on bulletin content fetches per student and update
 MAX_BULLETIN_FETCHES_PER_UPDATE = 5
 MAX_CACHED_BULLETINS = 20
@@ -31,6 +36,10 @@ MAX_CACHED_WEEKS = 12
 MAX_SEEN_EXAM_IDS = 500
 # Seen homework keys older than this are forgotten
 SEEN_HOMEWORK_RETENTION = timedelta(days=400)
+# AI homework extraction bounds
+MAX_HOMEWORK_AI_BOOTSTRAP_MESSAGES = 25
+HOMEWORK_TASK_RETENTION_DAYS = 14
+MAX_HOMEWORK_TASKS = 40
 
 # Sizes of list attributes, which keep the attributes well under the recorder's 16 KB limit
 RECENT_MESSAGES = 5
@@ -80,6 +89,7 @@ SENSOR_NEXT_EXAM = "next_exam"
 SENSOR_UPCOMING_EXAMS = "upcoming_exams"
 SENSOR_LATEST_EXAM_GRADE = "latest_exam_grade"
 SENSOR_LATEST_HOMEWORK = "latest_homework"
+SENSOR_HOMEWORK_SUMMARY = "homework_summary"
 BINARY_SENSOR_RECENT_MESSAGE = "recent_message"
 BINARY_SENSOR_RECENT_BULLETIN = "recent_bulletin"
 BINARY_SENSOR_RECENT_ATTENDANCE = "recent_attendance"
@@ -100,3 +110,7 @@ LEGACY_STUDENT_ENTITY_KEYS = (
 
 STORAGE_KEY = f"{DOMAIN}_messages"
 STORAGE_VERSION = 1
+
+SERVICE_LIST_MESSAGES = "list_messages"
+SERVICE_GET_MESSAGE = "get_message"
+SERVICE_REFRESH_HOMEWORK = "refresh_homework"

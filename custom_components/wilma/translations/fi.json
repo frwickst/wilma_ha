@@ -26,11 +26,15 @@
         "title": "Wilman asetukset",
         "data": {
           "scan_interval_minutes": "Päivitysväli (minuuttia)",
-          "recent_threshold_hours": "Tuoreuden raja (tuntia)"
+          "recent_threshold_hours": "Tuoreuden raja (tuntia)",
+          "homework_ai_task_entity": "AI Task -entiteetti kotitehtävien tunnistukseen (valinnainen)",
+          "homework_ai_lookback_days": "Ensimmäisen AI-haun aikaväli (päivää)"
         },
         "data_description": {
           "scan_interval_minutes": "Kuinka usein tiedot haetaan Wilmasta.",
-          "recent_threshold_hours": "Kuinka kauan uudet viestit, tiedotteet ja tuntimerkinnät lasketaan tuoreiksi."
+          "recent_threshold_hours": "Kuinka kauan uudet viestit, tiedotteet ja tuntimerkinnät lasketaan tuoreiksi.",
+          "homework_ai_task_entity": "Valitse mikä tahansa Home Assistantin AI Task -entiteetti (esim. Google Gemini, OpenAI, Ollama) poimimaan kotitehtävät viesteistä ja selvittämään määräpäivät. Jätä tyhjäksi poistaaksesi käytöstä.",
+          "homework_ai_lookback_days": "Kuinka monelta päivältä taaksepäin viestit ja kotitehtävät käydään läpi käyttöönotossa."
         }
       }
     }
@@ -82,6 +86,9 @@
       "latest_homework": {
         "name": "Viimeisin kotitehtävä"
       },
+      "homework_summary": {
+        "name": "Kotitehtäväyhteenveto"
+      },
       "last_update": {
         "name": "Viimeisin päivitys"
       }
@@ -106,6 +113,118 @@
       },
       "exams": {
         "name": "Kokeet"
+      }
+    }
+  },
+  "services": {
+    "list_messages": {
+      "name": "Listaa viestit",
+      "description": "Listaa ja suodata oppilaan Wilma-viestejä merkitsemättä niitä luetuiksi.",
+      "fields": {
+        "entity_id": {
+          "name": "Oppilaan entiteetti",
+          "description": "Mikä tahansa oppilaan Wilma-entiteetti (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "device_id": {
+          "name": "Oppilaan laite",
+          "description": "Oppilaan Wilma-laite (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "student": {
+          "name": "Oppilas",
+          "description": "Oppilaan nimi, etunimi tai Wilma-käyttäjätunnus (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "folder": {
+          "name": "Kansio",
+          "description": "Listattava Wilma-viestikansio."
+        },
+        "only_unread": {
+          "name": "Vain lukemattomat",
+          "description": "Palauta vain lukemattomat viestit."
+        },
+        "date": {
+          "name": "Päivämäärä",
+          "description": "Palauta vain tänä päivänä lähetetyt viestit (VVVV-KK-PP)."
+        },
+        "after": {
+          "name": "Alkaen",
+          "description": "Palauta vain viestit tästä päivämäärästä tai aikaleimasta alkaen."
+        },
+        "before": {
+          "name": "Asti",
+          "description": "Palauta vain viestit tähän päivämäärään tai aikaleimaan asti."
+        },
+        "sender": {
+          "name": "Lähettäjä",
+          "description": "Kirjainkoosta riippumaton haku lähettäjän nimellä tai koodilla."
+        },
+        "search": {
+          "name": "Haku",
+          "description": "Kirjainkoosta riippumaton haku otsikosta, lähettäjästä ja välimuistissa olevasta sisällöstä."
+        },
+        "has_replies": {
+          "name": "Sisältää vastauksia",
+          "description": "Suodata sen mukaan, onko viestiketjussa vastauksia."
+        },
+        "is_event": {
+          "name": "Tapahtumaviesti",
+          "description": "Suodata sen mukaan, onko viesti tapahtumaviesti."
+        },
+        "limit": {
+          "name": "Raja",
+          "description": "Palautettavien viestien enimmäismäärä."
+        },
+        "offset": {
+          "name": "Siirtymä",
+          "description": "Ohitettavien viestien määrä sivutusta varten."
+        }
+      }
+    },
+    "get_message": {
+      "name": "Hae viesti",
+      "description": "Hae Wilma-viestin koko sisältö ja vastaukset tunnisteella. Palauttaa välimuistista jos saatavilla; haku Wilmasta merkitsee viestin luetuksi.",
+      "fields": {
+        "entity_id": {
+          "name": "Oppilaan entiteetti",
+          "description": "Mikä tahansa oppilaan Wilma-entiteetti (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "device_id": {
+          "name": "Oppilaan laite",
+          "description": "Oppilaan Wilma-laite (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "student": {
+          "name": "Oppilas",
+          "description": "Oppilaan nimi, etunimi tai Wilma-käyttäjätunnus (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "message_id": {
+          "name": "Viestin tunniste",
+          "description": "Viestin numeerinen tunniste."
+        },
+        "force_refresh": {
+          "name": "Pakota päivitys",
+          "description": "Hae tuore sisältö Wilmasta vaikka viesti olisi välimuistissa (merkitsee viestin luetuksi Wilmassa)."
+        }
+      }
+    },
+    "refresh_homework": {
+      "name": "Päivitä kotitehtäväyhteenveto",
+      "description": "Tarkista uudet Wilma-viestit ja kotitehtävät, suorita AI-tunnistus jos AI Task on valittu ja palauta päiväkohtainen yhteenveto.",
+      "fields": {
+        "entity_id": {
+          "name": "Oppilaan entiteetti",
+          "description": "Mikä tahansa oppilaan Wilma-entiteetti (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "device_id": {
+          "name": "Oppilaan laite",
+          "description": "Oppilaan Wilma-laite (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "student": {
+          "name": "Oppilas",
+          "description": "Oppilaan nimi, etunimi tai Wilma-käyttäjätunnus (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "reprocess_days": {
+          "name": "Käsittele uudelleen (päivää)",
+          "description": "Analysoi valinnaisesti uudelleen viimeisen N päivän viestit ja kotitehtävät."
+        }
       }
     }
   }

@@ -13,11 +13,14 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from wilhelmina import AuthenticationError, WilmaError
 
 from custom_components.wilma.const import (
+    CONF_HOMEWORK_AI_LOOKBACK_DAYS,
+    CONF_HOMEWORK_AI_TASK_ENTITY,
     CONF_PASSWORD,
     CONF_RECENT_THRESHOLD_HOURS,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_SERVER_URL,
     CONF_USERNAME,
+    DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
     DOMAIN,
 )
 
@@ -113,6 +116,26 @@ async def test_options_flow(
     assert mock_config_entry.options == {
         CONF_SCAN_INTERVAL_MINUTES: 15,
         CONF_RECENT_THRESHOLD_HOURS: 12,
+        CONF_HOMEWORK_AI_LOOKBACK_DAYS: DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
+    }
+
+    # Configuring any Home Assistant AI Task entity and custom lookback
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_SCAN_INTERVAL_MINUTES: 15,
+            CONF_RECENT_THRESHOLD_HOURS: 12,
+            CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task",
+            CONF_HOMEWORK_AI_LOOKBACK_DAYS: 21,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options == {
+        CONF_SCAN_INTERVAL_MINUTES: 15,
+        CONF_RECENT_THRESHOLD_HOURS: 12,
+        CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task",
+        CONF_HOMEWORK_AI_LOOKBACK_DAYS: 21,
     }
 
 

@@ -93,6 +93,13 @@ views:
             name: New bulletins
             grid_options:
               columns: 6
+      # Messages: browse, filter and read full messages
+      - type: grid
+        cards:
+          - type: custom:wilma-messages-card
+            entity: sensor.wilma_anna_latest_message
+            limit: 10
+            title: Messages
       # Attendance marks this school year, by type
       - type: grid
         cards:
@@ -132,19 +139,9 @@ views:
               [Open in Wilma]({{ state_attr(e, 'url') }})
               {%- endif %}
               {%- endif %}
-          - type: markdown
+          - type: custom:wilma-homework-card
+            entity: sensor.wilma_anna_homework_summary
             title: Homework
-            content: |-
-              {%- set e = 'sensor.wilma_anna_latest_homework' -%}
-              {%- set items = state_attr(e, 'recent_homework') or [] -%}
-              {%- if not items and states(e) not in ['unknown', 'unavailable', ''] -%}
-              {%- set items = [{'date': state_attr(e, 'date'), 'subject': state_attr(e, 'subject'), 'text': states(e)}] -%}
-              {%- endif -%}
-              {%- for item in items[:5] %}
-              - **{{ item.subject or '' }}** ({{ item.date or '' }}): {{ (item.text or '') | replace('\n', ' ') }}
-              {%- else -%}
-              No homework
-              {%- endfor %}
       # Schedule and exam calendars
       - type: grid
         cards:

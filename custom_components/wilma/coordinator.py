@@ -6,12 +6,13 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -26,21 +27,27 @@ from wilhelmina import (
     Homework,
     Lesson,
     Message,
+    MessageFolder,
     Overview,
     Role,
     WeekSchedule,
     WilmaClient,
     WilmaError,
 )
+from wilhelmina.utils import html_to_markdown
 
 from .const import (
     ATTR_STUDENT_ID,
     ATTR_STUDENT_NAME,
+    CONF_HOMEWORK_AI_LOOKBACK_DAYS,
+    CONF_HOMEWORK_AI_TASK_ENTITY,
     CONF_PASSWORD,
     CONF_RECENT_THRESHOLD_HOURS,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_SERVER_URL,
     CONF_USERNAME,
+    DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
+    DEFAULT_MESSAGE_LIST_LIMIT,
     DEFAULT_RECENT_THRESHOLD_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
@@ -50,12 +57,16 @@ from .const import (
     EVENT_NEW_EXAM_GRADE,
     EVENT_NEW_HOMEWORK,
     EVENT_NEW_MESSAGE,
+    HOMEWORK_TASK_RETENTION_DAYS,
     INITIAL_MESSAGE_LOOKBACK,
     MAX_BULLETIN_FETCHES_PER_UPDATE,
     MAX_CACHED_BULLETINS,
     MAX_CACHED_WEEKS,
     MAX_CONTENT_FETCHES_PER_UPDATE,
     MAX_GRADE_LENGTH,
+    MAX_HOMEWORK_AI_BOOTSTRAP_MESSAGES,
+    MAX_HOMEWORK_TASKS,
+    MAX_LIST_TEXT_LENGTH,
     MAX_SEEN_EXAM_IDS,
     MAX_STORED_MESSAGES,
     MAX_TEXT_LENGTH,
@@ -65,6 +76,12 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
     WEEK_CACHE_TTL,
+)
+from .homework_ai import (
+    HomeworkSourceItem,
+    async_extract_homework_tasks,
+    merge_and_prune_tasks,
+    summarize_homework,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -176,6 +193,11 @@ class StudentData:
     """The newest current bulletins, without content."""
     overview: Overview | None = None
     """Current courses with their exams and homework."""
+    homework_tasks: list[dict[str, Any]] = field(default_factory=list)
+    """Structured homework tasks (AI-extracted when enabled, else from lesson diary)."""
+    homework_ai_enabled: bool = False
+    homework_ai_entity_id: str | None = None
+    homework_last_analyzed: datetime | None = None
 
     @property
     def first_name(self) -> str:
@@ -249,6 +271,129 @@ def _message_time(message: Message) -> datetime | None:
         return None
 
 
+def _to_local_datetime(
+    value: datetime | date, tz: ZoneInfo, *, end_of_day: bool = False
+) -> datetime:
+    """Convert a date or datetime filter bound to naive local Wilma time."""
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            return value.astimezone(tz).replace(tzinfo=None)
+        return value
+    return datetime.combine(value, time.max if end_of_day else time.min)
+
+
+def _sender_names(message: Message) -> list[str]:
+    """Sender names on a message, preserving order and avoiding duplicates."""
+    names: list[str] = []
+    if message.sender:
+        names.append(message.sender)
+    for sender in message.senders:
+        if sender.name and sender.name not in names:
+            names.append(sender.name)
+    return names
+
+
+def _matches_sender(message: Message, needle: str) -> bool:
+    return any(needle in name.casefold() for name in _sender_names(message))
+
+
+def _matches_search(
+    message: Message, needle: str, cached: dict[str, Any] | None
+) -> bool:
+    if needle in (message.subject or "").casefold():
+        return True
+    if _matches_sender(message, needle):
+        return True
+    if cached:
+        body = cached.get("content_markdown")
+        if isinstance(body, str) and needle in body.casefold():
+            return True
+    return False
+
+
+def _reply_to_dict(reply: dict[str, Any]) -> dict[str, Any]:
+    content_html = reply.get("content_html")
+    content_markdown = reply.get("content_markdown")
+    if content_markdown is None and isinstance(content_html, str) and content_html:
+        content_markdown = html_to_markdown(content_html)
+    return {
+        "id": reply.get("id"),
+        "timestamp": reply.get("timestamp"),
+        "sender": reply.get("sender"),
+        "content_html": content_html,
+        "content_markdown": content_markdown,
+    }
+
+
+def _message_url(server_url: str, user_id: str, message_id: int) -> str:
+    base = server_url.rstrip("/")
+    return f"{base}/{user_id}/messages/{message_id}" if user_id else f"{base}/messages/{message_id}"
+
+
+def _message_summary(
+    message: Message, user_id: str, server_url: str, *, has_cached_content: bool
+) -> dict[str, Any]:
+    return {
+        "id": message.id,
+        "subject": message.subject,
+        "sender": message.sender,
+        "senders": _sender_names(message),
+        "timestamp": message.timestamp,
+        "folder": message.folder,
+        "unread": bool(message.unread),
+        "replies": message.replies,
+        "is_event": bool(message.is_event),
+        "has_cached_content": has_cached_content,
+        "url": _message_url(server_url, user_id, message.id),
+    }
+
+
+def _message_detail(
+    data: dict[str, Any],
+    user_id: str,
+    student_name: str,
+    server_url: str,
+    *,
+    from_cache: bool,
+) -> dict[str, Any]:
+    content_html = data.get("content_html")
+    content_markdown = data.get("content_markdown")
+    if content_markdown is None and isinstance(content_html, str) and content_html:
+        content_markdown = html_to_markdown(content_html)
+    raw_senders = data.get("senders") or []
+    senders: list[str] = []
+    if isinstance(data.get("sender"), str) and data["sender"]:
+        senders.append(data["sender"])
+    for item in raw_senders:
+        name = item.get("name") if isinstance(item, dict) else str(item)
+        if name and name not in senders:
+            senders.append(name)
+    replies = [
+        _reply_to_dict(reply)
+        for reply in (data.get("reply_list") or [])
+        if isinstance(reply, dict)
+    ]
+    return {
+        "id": data["id"],
+        ATTR_STUDENT_ID: user_id,
+        ATTR_STUDENT_NAME: student_name,
+        "subject": data.get("subject"),
+        "sender": data.get("sender"),
+        "senders": senders,
+        "timestamp": data.get("timestamp"),
+        "folder": data.get("folder"),
+        "unread": bool(data.get("unread", False)),
+        "recipients": list(data.get("recipients") or []),
+        "recipient": data.get("recipient"),
+        "recipient_count": data.get("recipient_count"),
+        "content_html": content_html,
+        "content_markdown": content_markdown,
+        "replies": replies,
+        "url": _message_url(server_url, user_id, int(data["id"])),
+        "from_cache": from_cache,
+    }
+
+
 def _merge_messages(
     new: list[dict[str, Any]], stored: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -287,6 +432,11 @@ class _StudentState:
     mark_first_seen: dict[str, datetime] = field(default_factory=dict)
     bulletin_first_seen: dict[int, datetime] = field(default_factory=dict)
     bulletin_cache: dict[int, dict[str, Any]] = field(default_factory=dict)
+    # Persisted AI homework tracker state
+    ai_homework_tasks: list[dict[str, Any]] = field(default_factory=list)
+    ai_processed_message_ids: set[int] | None = None
+    ai_processed_homework_keys: set[str] | None = None
+    ai_homework_last_analyzed: datetime | None = None
     # Not persisted
     unread_count: int = 0
     attendance: AttendanceReport | None = None
@@ -295,6 +445,7 @@ class _StudentState:
     recent_bulletins: list[dict[str, Any]] = field(default_factory=list)
     overview: Overview | None = None
     week_cache: dict[date, tuple[WeekSchedule, datetime]] = field(default_factory=dict)
+    fetched_messages: dict[int, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def from_store(cls, data: dict[str, Any]) -> _StudentState:
@@ -320,6 +471,19 @@ class _StudentState:
         for key, value in (data.get("bulletin_cache") or {}).items():
             if isinstance(value, dict):
                 state.bulletin_cache[int(key)] = value
+        if isinstance(data.get("ai_homework_tasks"), list):
+            state.ai_homework_tasks = [
+                task for task in data["ai_homework_tasks"] if isinstance(task, dict)
+            ]
+        if data.get("ai_processed_message_ids") is not None:
+            state.ai_processed_message_ids = {
+                int(mid) for mid in data["ai_processed_message_ids"]
+            }
+        if data.get("ai_processed_homework_keys") is not None:
+            state.ai_processed_homework_keys = set(data["ai_processed_homework_keys"])
+        state.ai_homework_last_analyzed = _parse_time(
+            data.get("ai_homework_last_analyzed")
+        )
         return state
 
     def to_store(self) -> dict[str, Any]:
@@ -333,7 +497,18 @@ class _StudentState:
             },
             "bulletin_cache": {str(k): v for k, v in self.bulletin_cache.items()},
             "exam_grades": {str(k): v for k, v in self.exam_grades.items()},
+            "ai_homework_tasks": self.ai_homework_tasks,
         }
+        if self.ai_homework_last_analyzed is not None:
+            data["ai_homework_last_analyzed"] = (
+                self.ai_homework_last_analyzed.isoformat()
+            )
+        if self.ai_processed_message_ids is not None:
+            data["ai_processed_message_ids"] = sorted(self.ai_processed_message_ids)
+        if self.ai_processed_homework_keys is not None:
+            data["ai_processed_homework_keys"] = sorted(
+                self.ai_processed_homework_keys
+            )
         if self.seen_message_ids is not None:
             data["seen_message_ids"] = sorted(self.seen_message_ids)
         if self.seen_mark_keys is not None:
@@ -391,6 +566,23 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         return timedelta(hours=hours)
 
     @property
+    def homework_ai_entity_id(self) -> str | None:
+        """Configured Home Assistant ai_task entity for homework extraction, if any."""
+        value = self.config_entry.options.get(CONF_HOMEWORK_AI_TASK_ENTITY)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        return None
+
+    @property
+    def homework_ai_lookback_days(self) -> int:
+        """How many days back to scan messages when initializing AI homework tracking."""
+        return int(
+            self.config_entry.options.get(
+                CONF_HOMEWORK_AI_LOOKBACK_DAYS, DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS
+            )
+        )
+
+    @property
     def primary_student(self) -> Role | None:
         """The student the account logs in to, or else the first one."""
         for student in self.students:
@@ -413,6 +605,9 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
     async def _async_update_data(self) -> WilmaData:
         """Fetch data for all students from Wilma."""
         self.partial_errors = []
+        pending_ai: list[
+            tuple[Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], date]
+        ] = []
         try:
             async with self._client_lock:
                 client = await self._ensure_client()
@@ -423,11 +618,20 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                     await self._update_schedule(client, student, state)
                     await self._update_bulletins(client, student, state)
                     await self._update_overview(client, student, state)
+                    if self.homework_ai_entity_id:
+                        prepared = await self._prepare_homework_ai(
+                            client, student, state
+                        )
+                        pending_ai.append(prepared)
         except AuthenticationError as err:
             await self.async_close_client()
             raise UpdateFailed(f"Authentication failed: {err}") from err
         except WilmaError as err:
             raise UpdateFailed(f"Error communicating with Wilma: {err}") from err
+
+        # Run LLM calls outside the Wilma client lock so on-demand queries aren't blocked
+        for student, state, items, msg_ids, hw_keys, today in pending_ai:
+            await self._run_homework_ai(student, state, items, msg_ids, hw_keys, today)
 
         await self._async_save()
         return WilmaData(
@@ -495,6 +699,13 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             if state.latest_bulletin_id is not None
             else None
         )
+        ai_entity = self.homework_ai_entity_id
+        today = datetime.now(self.timezone).date()
+        homework_tasks = (
+            list(state.ai_homework_tasks)
+            if ai_entity
+            else self._fallback_homework_tasks(state, today)
+        )
         return StudentData(
             user_id=student.user_id or "",
             name=student.name,
@@ -508,7 +719,40 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             latest_new_mark_seen=max(state.mark_first_seen.values(), default=None),
             recent_bulletins=list(state.recent_bulletins),
             overview=state.overview,
+            homework_tasks=homework_tasks,
+            homework_ai_enabled=bool(ai_entity),
+            homework_ai_entity_id=ai_entity,
+            homework_last_analyzed=state.ai_homework_last_analyzed,
         )
+
+    def _fallback_homework_tasks(
+        self, state: _StudentState, today: date
+    ) -> list[dict[str, Any]]:
+        """Lesson-diary homework formatted as task dicts when AI extraction is disabled."""
+        if not state.overview or not state.overview.homework:
+            return []
+        cutoff = today - timedelta(days=HOMEWORK_TASK_RETENTION_DAYS * 2)
+        tasks: list[dict[str, Any]] = []
+        for entry in state.overview.homework:
+            if entry.date < cutoff:
+                continue
+            tasks.append(
+                {
+                    "id": f"homework:{entry.key}:0",
+                    "due_date": None,
+                    "subject": entry.subject or "",
+                    "task": truncate(entry.text, MAX_LIST_TEXT_LENGTH) or "",
+                    "source": "homework",
+                    "source_id": entry.key,
+                    "source_date": entry.date.isoformat(),
+                    "source_title": entry.course or entry.subject or "",
+                    "source_sender": None,
+                    "url": None,
+                }
+            )
+            if len(tasks) >= MAX_HOMEWORK_TASKS:
+                break
+        return tasks
 
     def _event_base(self, student: Role) -> dict[str, Any]:
         return {
@@ -853,6 +1097,458 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         ]:
             del state.week_cache[monday]
         return weeks
+
+    def _student_role(self, user_id: str) -> Role | None:
+        for student in self.students:
+            if (student.user_id or "") == user_id:
+                return student
+        return None
+
+    def _cached_message(
+        self, state: _StudentState, message_id: int
+    ) -> dict[str, Any] | None:
+        for stored in state.messages:
+            if stored.get("id") == message_id and stored.get("content_html") is not None:
+                return stored
+        cached = state.fetched_messages.get(message_id)
+        if cached and cached.get("content_html") is not None:
+            return cached
+        return None
+
+    async def async_list_messages(
+        self,
+        user_id: str,
+        *,
+        folder: MessageFolder = MessageFolder.INBOX,
+        only_unread: bool = False,
+        date_filter: date | None = None,
+        after: datetime | date | None = None,
+        before: datetime | date | None = None,
+        sender: str | None = None,
+        search: str | None = None,
+        has_replies: bool | None = None,
+        is_event: bool | None = None,
+        limit: int = DEFAULT_MESSAGE_LIST_LIMIT,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """List and filter a student's messages without marking any as read."""
+        student = self._student_role(user_id)
+        state = self._states.get(user_id)
+        if student is None or state is None:
+            raise WilmaError(f"Unknown student: {user_id}")
+
+        try:
+            async with self._client_lock:
+                client = await self._ensure_client()
+                listed = await client.get_messages(
+                    only_unread=only_unread,
+                    folder=folder,
+                    user_id=user_id,
+                )
+        except AuthenticationError:
+            await self.async_close_client()
+            raise
+
+        cached_by_id: dict[int, dict[str, Any]] = {
+            int(m["id"]): m
+            for m in state.messages
+            if "id" in m and m.get("content_html") is not None
+        }
+        cached_by_id.update(
+            {
+                msg_id: msg
+                for msg_id, msg in state.fetched_messages.items()
+                if msg.get("content_html") is not None
+            }
+        )
+
+        after_dt = (
+            _to_local_datetime(after, self.timezone, end_of_day=False)
+            if after is not None
+            else None
+        )
+        before_dt = (
+            _to_local_datetime(before, self.timezone, end_of_day=True)
+            if before is not None
+            else None
+        )
+        sender_needle = sender.strip().casefold() if sender else None
+        search_needle = search.strip().casefold() if search else None
+
+        filtered: list[Message] = []
+        for message in listed:
+            msg_time = _message_time(message)
+            if date_filter is not None and (
+                msg_time is None or msg_time.date() != date_filter
+            ):
+                continue
+            if after_dt is not None and (msg_time is None or msg_time < after_dt):
+                continue
+            if before_dt is not None and (msg_time is None or msg_time > before_dt):
+                continue
+            if sender_needle and not _matches_sender(message, sender_needle):
+                continue
+            if search_needle and not _matches_search(
+                message, search_needle, cached_by_id.get(message.id)
+            ):
+                continue
+            if has_replies is not None and (message.replies > 0) is not has_replies:
+                continue
+            if is_event is not None and bool(message.is_event) is not is_event:
+                continue
+            filtered.append(message)
+
+        total_count = len(filtered)
+        page = filtered[offset : offset + limit]
+        items = [
+            _message_summary(
+                message,
+                user_id,
+                self.server_url,
+                has_cached_content=message.id in cached_by_id,
+            )
+            for message in page
+        ]
+        return {
+            ATTR_STUDENT_ID: user_id,
+            ATTR_STUDENT_NAME: student.name,
+            "folder": folder.value,
+            "total_count": total_count,
+            "returned_count": len(items),
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(items) < total_count,
+            "messages": items,
+        }
+
+    async def async_get_message(
+        self,
+        user_id: str,
+        message_id: int,
+        *,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
+        """Fetch a single message's full content and replies, using local cache first."""
+        student = self._student_role(user_id)
+        state = self._states.get(user_id)
+        if student is None or state is None:
+            raise WilmaError(f"Unknown student: {user_id}")
+
+        if not force_refresh:
+            cached = self._cached_message(state, message_id)
+            if cached is not None:
+                return _message_detail(
+                    cached, user_id, student.name, self.server_url, from_cache=True
+                )
+
+        try:
+            async with self._client_lock:
+                client = await self._ensure_client()
+                full = await client.get_message_content(message_id, user_id=user_id)
+        except AuthenticationError:
+            await self.async_close_client()
+            raise
+
+        data = _message_to_dict(full, student)
+        # Fetching a message's content marks it as read in Wilma
+        data["unread"] = False
+
+        # Keep the on-demand cache bounded
+        state.fetched_messages.pop(message_id, None)
+        state.fetched_messages[message_id] = data
+        while len(state.fetched_messages) > MAX_STORED_MESSAGES:
+            state.fetched_messages.pop(next(iter(state.fetched_messages)))
+
+        # If this message is among the persisted messages, update it in place
+        updated_stored = False
+        was_unread = False
+        for index, stored in enumerate(state.messages):
+            if stored.get("id") == message_id:
+                was_unread = bool(stored.get("unread"))
+                merged = {**stored, **data, "unread": False}
+                state.messages[index] = merged
+                updated_stored = True
+                break
+        if updated_stored:
+            await self._async_save()
+            if was_unread and state.unread_count > 0:
+                state.unread_count -= 1
+            if self.data is not None:
+                self.async_set_updated_data(
+                    WilmaData(
+                        students={
+                            s.user_id or "": self._student_data(s)
+                            for s in self.students
+                        },
+                        last_update=self.data.last_update,
+                    )
+                )
+
+        return _message_detail(
+            data, user_id, student.name, self.server_url, from_cache=False
+        )
+
+    async def _prepare_homework_ai(
+        self,
+        client: WilmaClient,
+        student: Role,
+        state: _StudentState,
+        *,
+        reprocess_days: int | None = None,
+    ) -> tuple[
+        Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], date
+    ]:
+        """Collect unprocessed messages and lesson-diary homework for AI extraction."""
+        today = client.today()
+        user_id = student.user_id or ""
+        is_bootstrap = state.ai_processed_message_ids is None or reprocess_days is not None
+        lookback_days = (
+            reprocess_days
+            if reprocess_days is not None
+            else self.homework_ai_lookback_days
+        )
+        cutoff_dt = datetime.now(client.timezone).replace(tzinfo=None) - timedelta(
+            days=lookback_days
+        )
+        cutoff_date = today - timedelta(days=lookback_days)
+
+        processed_msgs = (
+            set()
+            if reprocess_days is not None
+            else set(state.ai_processed_message_ids or ())
+        )
+        processed_hw = (
+            set()
+            if reprocess_days is not None
+            else set(state.ai_processed_homework_keys or ())
+        )
+
+        # Gather candidate message dicts (fetching lookback window on bootstrap/reprocess)
+        candidate_messages: list[dict[str, Any]] = []
+        if is_bootstrap:
+            try:
+                listed = await client.get_messages(user_id=user_id)
+            except AuthenticationError:
+                raise
+            except WilmaError as err:
+                self._partial_failure("messages for AI homework", student, err)
+                listed = []
+
+            recent = [
+                m
+                for m in listed
+                if (t := _message_time(m)) is not None and t >= cutoff_dt
+            ][:MAX_HOMEWORK_AI_BOOTSTRAP_MESSAGES]
+            missing: list[Message] = []
+            for msg in recent:
+                if msg.id in processed_msgs:
+                    continue
+                if self._cached_message(state, msg.id) is None:
+                    missing.append(msg)
+            if missing:
+                try:
+                    await client.fetch_content(
+                        missing,
+                        no_message_content_fetch_limit=len(missing) > 10,
+                        user_id=user_id,
+                    )
+                except AuthenticationError:
+                    raise
+                except WilmaError as err:
+                    self._partial_failure("message content for AI homework", student, err)
+                else:
+                    fetched_dicts = [_message_to_dict(m, student) for m in missing]
+                    state.messages = _merge_messages(fetched_dicts, state.messages)
+                    for item in fetched_dicts:
+                        state.fetched_messages[int(item["id"])] = item
+                    while len(state.fetched_messages) > MAX_STORED_MESSAGES:
+                        state.fetched_messages.pop(next(iter(state.fetched_messages)))
+
+            for msg in recent:
+                if msg.id in processed_msgs:
+                    continue
+                cached = self._cached_message(state, msg.id)
+                if cached is not None:
+                    candidate_messages.append(cached)
+        else:
+            for stored in state.messages:
+                msg_id = stored.get("id")
+                if not isinstance(msg_id, int) or msg_id in processed_msgs:
+                    continue
+                if stored.get("content_markdown") or stored.get("subject"):
+                    candidate_messages.append(stored)
+
+        items: list[HomeworkSourceItem] = []
+        new_msg_ids: set[int] = set()
+        for msg_data in candidate_messages:
+            msg_id = int(msg_data["id"])
+            new_msg_ids.add(msg_id)
+            ts = str(msg_data.get("timestamp") or "")
+            posted = ts[:10] if len(ts) >= 10 else None
+            body = str(msg_data.get("content_markdown") or "")
+            items.append(
+                HomeworkSourceItem(
+                    source="message",
+                    source_id=str(msg_id),
+                    posted_date=posted,
+                    title=str(msg_data.get("subject") or ""),
+                    sender=str(msg_data.get("sender") or "") or None,
+                    subject=None,
+                    text=body or str(msg_data.get("subject") or ""),
+                    url=_message_url(self.server_url, user_id, msg_id),
+                )
+            )
+
+        new_hw_keys: set[str] = set()
+        if state.overview and state.overview.homework:
+            for entry in state.overview.homework:
+                if entry.date < cutoff_date or entry.key in processed_hw:
+                    continue
+                new_hw_keys.add(entry.key)
+                items.append(
+                    HomeworkSourceItem(
+                        source="homework",
+                        source_id=entry.key,
+                        posted_date=entry.date.isoformat(),
+                        title=entry.course or entry.subject or "",
+                        sender=None,
+                        subject=entry.subject or None,
+                        text=entry.text,
+                        url=None,
+                    )
+                )
+
+        return student, state, items, new_msg_ids, new_hw_keys, today
+
+    async def _run_homework_ai(
+        self,
+        student: Role,
+        state: _StudentState,
+        items: list[HomeworkSourceItem],
+        new_msg_ids: set[int],
+        new_hw_keys: set[str],
+        today: date,
+    ) -> None:
+        """Run AI extraction on prepared items and merge into persisted state."""
+        ai_entity = self.homework_ai_entity_id
+        if not ai_entity:
+            return
+
+        if not items:
+            if state.ai_processed_message_ids is None:
+                state.ai_processed_message_ids = set()
+            if state.ai_processed_homework_keys is None:
+                state.ai_processed_homework_keys = set()
+            state.ai_homework_tasks = merge_and_prune_tasks(
+                state.ai_homework_tasks, [], set(), today
+            )
+            return
+
+        try:
+            extracted = await async_extract_homework_tasks(
+                self.hass, ai_entity, student.name, today, items
+            )
+        except HomeAssistantError as err:
+            message = f"AI homework extraction for {student.name}: {err}"
+            _LOGGER.warning("Could not run %s", message)
+            self.partial_errors.append(message)
+            return
+
+        replaced_ids = {item.source_id for item in items}
+        state.ai_homework_tasks = merge_and_prune_tasks(
+            state.ai_homework_tasks, extracted, replaced_ids, today
+        )
+        state.ai_processed_message_ids = (
+            set(state.ai_processed_message_ids or ()) | new_msg_ids
+        )
+        state.ai_processed_homework_keys = (
+            set(state.ai_processed_homework_keys or ()) | new_hw_keys
+        )
+        state.ai_homework_last_analyzed = dt_util.utcnow()
+
+    async def async_refresh_homework(
+        self,
+        user_id: str,
+        *,
+        reprocess_days: int | None = None,
+    ) -> dict[str, Any]:
+        """Refresh a student's homework summary on demand (e.g. from a schedule/action)."""
+        student = self._student_role(user_id)
+        state = self._states.get(user_id)
+        if student is None or state is None:
+            raise WilmaError(f"Unknown student: {user_id}")
+
+        ai_entity = self.homework_ai_entity_id
+        today = datetime.now(self.timezone).date()
+        prepared: tuple[
+            Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], date
+        ] | None = None
+        try:
+            async with self._client_lock:
+                client = await self._ensure_client()
+                today = client.today()
+                await self._update_messages(client, student, state)
+                await self._update_overview(client, student, state)
+                if ai_entity:
+                    prepared = await self._prepare_homework_ai(
+                        client, student, state, reprocess_days=reprocess_days
+                    )
+        except AuthenticationError:
+            await self.async_close_client()
+            raise
+
+        if prepared is not None:
+            p_student, p_state, items, msg_ids, hw_keys, p_today = prepared
+            if items:
+                extracted = await async_extract_homework_tasks(
+                    self.hass, ai_entity or "", p_student.name, p_today, items
+                )
+                replaced_ids = {item.source_id for item in items}
+                p_state.ai_homework_tasks = merge_and_prune_tasks(
+                    p_state.ai_homework_tasks, extracted, replaced_ids, p_today
+                )
+                p_state.ai_processed_message_ids = (
+                    set(p_state.ai_processed_message_ids or ()) | msg_ids
+                )
+                p_state.ai_processed_homework_keys = (
+                    set(p_state.ai_processed_homework_keys or ()) | hw_keys
+                )
+                p_state.ai_homework_last_analyzed = dt_util.utcnow()
+            else:
+                p_state.ai_homework_tasks = merge_and_prune_tasks(
+                    p_state.ai_homework_tasks, [], set(), p_today
+                )
+
+        await self._async_save()
+        if self.data is not None:
+            self.async_set_updated_data(
+                WilmaData(
+                    students={
+                        s.user_id or "": self._student_data(s) for s in self.students
+                    },
+                    last_update=self.data.last_update,
+                )
+            )
+
+        tasks = (
+            list(state.ai_homework_tasks)
+            if ai_entity
+            else self._fallback_homework_tasks(state, today)
+        )
+        summary = summarize_homework(tasks, today)
+        return {
+            ATTR_STUDENT_ID: user_id,
+            ATTR_STUDENT_NAME: student.name,
+            "ai_enabled": bool(ai_entity),
+            "ai_task_entity_id": ai_entity,
+            "last_analyzed": (
+                state.ai_homework_last_analyzed.isoformat()
+                if state.ai_homework_last_analyzed
+                else None
+            ),
+            "tasks": tasks,
+            **summary,
+        }
 
     async def _async_save(self) -> None:
         data: dict[str, Any] = {

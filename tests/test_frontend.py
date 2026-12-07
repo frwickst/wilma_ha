@@ -232,6 +232,18 @@ add("sensor.wilma_anna_upcoming_exams", "upcoming_exams", ANNA, 2, {
     { date: day(9), subject: "Historia", info: null, teachers: ["Other Teacher"] },
   ],
 });
+add("sensor.wilma_anna_homework_summary", "homework_summary", ANNA, 2, {
+  ai_enabled: true,
+  ai_task_entity_id: "ai_task.google_ai_task",
+  today_count: 1,
+  tomorrow_count: 1,
+  upcoming_count: 2,
+  tasks: [
+    { id: "homework:1:0", due_date: today, subject: "Matematik", task: "Sidan 20", source: "homework", source_date: day(-1), source_title: "ma05", source_sender: null, url: null },
+    { id: "message:7:0", due_date: day(1), subject: "Musik", task: "Öva på sången <img src=x onerror=alert(1)>", source: "message", source_date: today, source_title: "Julfest", source_sender: "Teacher Seven", url: "https://example.org/messages/7" },
+    { id: "homework:0:0", due_date: day(-2), subject: "Svenska", task: "Old completed reading", source: "homework", source_date: day(-5), source_title: "mo05", source_sender: null, url: null },
+  ],
+});
 // A second student, with only the attributes from before the newer lists existed
 add("sensor.wilma_bo_latest_message", "latest_message", BO, "Old style", {
   id: 1, subject: "Old style", sender: "Bo's teacher", timestamp: "2099-01-01 08:00",
@@ -284,6 +296,10 @@ const cases = {
   activity: ["wilma-activity-card", result.stubs["wilma-activity-card"]],
   activity_limited: ["wilma-activity-card", { ...result.stubs["wilma-activity-card"], max_items: 2 }],
   activity_fallback: ["wilma-activity-card", { student: BO }],
+  messages: ["wilma-messages-card", result.stubs["wilma-messages-card"]],
+  messages_fallback: ["wilma-messages-card", { student: BO }],
+  homework: ["wilma-homework-card", result.stubs["wilma-homework-card"]],
+  homework_past: ["wilma-homework-card", { ...result.stubs["wilma-homework-card"], show_past: true }],
   marks: ["wilma-marks-card", { entity: "sensor.wilma_anna_attendance_count" }],
   marks_fallback: ["wilma-marks-card", { entity: "sensor.wilma_bo_attendance_count" }],
   exams: ["wilma-exams-card", { entity: "sensor.wilma_anna_upcoming_exams" }],
@@ -291,10 +307,60 @@ const cases = {
 };
 for (const [name, [type, config]] of Object.entries(cases)) result.html[name] = render(type, config);
 
+// Exercise the interactive messages card with a mock callWS backend
+const wsCalls = [];
+const wsHass = {
+  ...hass,
+  callWS: async (msg) => {
+    wsCalls.push(msg);
+    if (msg.service === "list_messages") {
+      return {
+        response: {
+          total_count: 2,
+          has_more: true,
+          messages: [
+            { id: 10, subject: "School trip", sender: "Teacher Ten", timestamp: "2099-01-03 10:00", unread: true, replies: 1, has_cached_content: false },
+            { id: 9, subject: "<script>bad()</script>", sender: "Teacher Nine", timestamp: "2099-01-01 09:00", unread: false, replies: 0, has_cached_content: true },
+          ],
+        },
+      };
+    }
+    if (msg.service === "get_message") {
+      return {
+        response: {
+          id: 10,
+          subject: "School trip",
+          sender: "Teacher Ten",
+          timestamp: "2099-01-03 10:00",
+          recipients: ["Guardian A"],
+          content_markdown: "Bring **lunch** and see [details](https://example.org/trip) <img src=x onerror=alert(1)>",
+          url: "https://example.org/messages/10",
+          replies: [
+            { id: "r1", sender: "Guardian A", timestamp: "2099-01-03 11:00", content_markdown: "Got it <script>x</script>" },
+          ],
+        },
+      };
+    }
+    return { response: {} };
+  },
+};
+const msgCard = new (customElements.get("wilma-messages-card"))();
+msgCard.setConfig({ entity: "sensor.wilma_anna_latest_message", limit: 10 });
+msgCard.hass = wsHass;
+await msgCard.loadMessages();
+result.html.messages_loaded = msgCard.shadowRoot.innerHTML;
+await msgCard.openMessage(10);
+result.html.messages_reader = msgCard.shadowRoot.innerHTML;
+msgCard.closeMessage();
+result.html.messages_back = msgCard.shadowRoot.innerHTML;
+result.wsServices = wsCalls.map((c) => c.service);
+
 let rejected = 0;
 for (const [type, config] of [
   ["wilma-schedule-card", { mode: "month" }],
   ["wilma-activity-card", { max_items: 0 }],
+  ["wilma-messages-card", { folder: "bogus" }],
+  ["wilma-messages-card", { limit: 0 }],
 ]) {
   try { render(type, config); } catch (err) { rejected += 1; }
 }
@@ -331,6 +397,8 @@ async def test_cards_render(tmp_path: Path) -> None:
         "wilma-timetable-card",
         "wilma-next-lesson-card",
         "wilma-activity-card",
+        "wilma-messages-card",
+        "wilma-homework-card",
         "wilma-marks-card",
         "wilma-exams-card",
     ]
@@ -340,7 +408,7 @@ async def test_cards_render(tmp_path: Path) -> None:
         "ll-strategy-dashboard-wilma",
         "ll-strategy-view-wilma",
     ]
-    assert result["rejected"] == 2
+    assert result["rejected"] == 4
     for name, markup in html.items():
         assert "could not be displayed" not in markup, name
 
@@ -356,6 +424,13 @@ async def test_cards_render(tmp_path: Path) -> None:
     }
     assert stubs["wilma-marks-card"]["entity"] == "sensor.wilma_anna_attendance_count"
     assert stubs["wilma-exams-card"]["entity"] == "sensor.wilma_anna_upcoming_exams"
+    assert stubs["wilma-messages-card"] == {
+        "entity": "sensor.wilma_anna_latest_message",
+        "limit": 10,
+    }
+    assert stubs["wilma-homework-card"] == {
+        "entity": "sensor.wilma_anna_homework_summary",
+    }
 
     day = html["schedule_day"]
     assert "Schedule · Anna" in day
@@ -412,6 +487,38 @@ async def test_cards_render(tmp_path: Path) -> None:
     assert "Kurssikoe" in exams
     assert "in 2 days" in exams
     assert "Choose an entity" in html["exams_missing"]
+
+    assert "Messages · Anna" in html["messages"]
+    assert "Excursion" in html["messages"]
+    assert "Old style" in html["messages_fallback"]
+    loaded = html["messages_loaded"]
+    assert "School trip" in loaded
+    assert "Load more" in loaded
+    assert "<script>" not in loaded
+    assert "&lt;script&gt;" in loaded
+    reader = html["messages_reader"]
+    assert "<strong>lunch</strong>" in reader
+    assert 'href="https://example.org/trip"' in reader
+    assert "Open in Wilma" in reader
+    assert "Guardian A" in reader
+    assert "<img" not in reader
+    assert "<script>" not in reader
+    assert "list_messages" in result["wsServices"]
+    assert "get_message" in result["wsServices"]
+    # Returning to the list keeps the opened message marked read
+    assert "School trip" in html["messages_back"]
+
+    hw = html["homework"]
+    assert "Homework · Anna" in hw
+    assert "2 upcoming" in hw
+    assert ">AI<" in hw
+    assert "Sidan 20" in hw
+    assert "Öva på sången" in hw
+    assert "Open in Wilma" in hw
+    assert "<img" not in hw
+    assert "Old completed reading" not in hw
+    assert "Show earlier (1)" in hw
+    assert "Old completed reading" in html["homework_past"]
 
 
 @pytest.mark.parametrize("language", ["fi", "sv"])

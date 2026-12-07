@@ -5,17 +5,26 @@ from __future__ import annotations
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
 
 from .const import LEGACY_STUDENT_ENTITY_KEYS
 from .coordinator import StudentData, WilmaConfigEntry, WilmaCoordinator
 from .entity import student_key
 from .frontend import async_setup_frontend
+from .services import async_register_services
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.CALENDAR, Platform.SENSOR]
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up the Wilma integration domain."""
+    async_register_services(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: WilmaConfigEntry) -> bool:
     """Set up Wilma from a config entry."""
+    async_register_services(hass)
     async_setup_frontend(hass)
     coordinator = WilmaCoordinator(hass, entry)
     try:

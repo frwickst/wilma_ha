@@ -11,10 +11,13 @@ attendance marks, bulletins, schedule, exams and homework.
   behaviour notes, ...), bulletins, exams, exam grades and homework
 - Schedule calendar, next lesson and today's, tomorrow's and this week's lessons
 - Exam calendar, next exam, upcoming exams and latest exam grade
-- Latest homework from the lesson diary
+- Latest homework from the lesson diary plus a **Homework summary** sensor with optional
+  AI extraction from messages (works with any Home Assistant `ai_task` LLM)
+- Response-returning actions (`wilma.list_messages`, `wilma.get_message`, `wilma.refresh_homework`)
+  to filter, browse and read full Wilma messages and daily homework
 - Sensors for messages, unread count, attendance marks, bulletins and recent activity
-- Dashboard cards (weekly timetable, schedule, next lesson, activity, attendance marks, exams), registered
-  automatically
+- Dashboard cards (weekly timetable, schedule, next lesson, activity, messages, homework,
+  attendance marks, exams), registered automatically
 - A ready-made dashboard with a tab per student and an overview: just
   `strategy: {type: custom:wilma}`, or copy `dashboards/wilma.yaml`
 - English, Finnish and Swedish

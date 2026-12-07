@@ -13,10 +13,15 @@ A Home Assistant integration for the Wilma school platform. It brings each stude
 - A **schedule calendar** per student, plus next lesson and today's, tomorrow's and this
   week's lessons
 - **Exams**: next exam, upcoming exams, latest grade, and an exam calendar per student
-- **Homework** entered by teachers in the lesson diary
+- **Homework** entered by teachers in the lesson diary, plus an optional **AI homework tracker**
+  (using any Home Assistant `ai_task` LLM) that extracts homework from Wilma messages and
+  resolves due dates into a daily **Homework summary** sensor
+- **Full message reading**: `wilma.list_messages` and `wilma.get_message` actions to search,
+  filter and read any message and its replies on demand
 - Sensors for messages, unread count, attendance marks, bulletins and recent activity
-- **Dashboard cards** for the schedule, next lesson, recent activity, attendance marks and
-  exams, and a **ready-made dashboard** (one line of configuration) with a tab per student
+- **Dashboard cards** for the schedule, weekly timetable, next lesson, recent activity,
+  messages, daily homework, attendance marks and exams, and a **ready-made dashboard** (one
+  line of configuration) with a tab per student
 - Options for the update interval and how long new things count as recent
 - English, Finnish and Swedish
 
@@ -59,6 +64,13 @@ card you can change:
 - **Update interval** (minutes, default 30)
 - **Recent threshold** (hours, default 24): how long new messages, bulletins and attendance
   marks keep the _recent_ binary sensors on and count as new bulletins
+- **AI Task entity for homework extraction** (optional): pick any Home Assistant `ai_task`
+  entity (Google Gemini, OpenAI, Anthropic, Ollama, etc.) to automatically scan Wilma messages
+  and lesson-diary homework, resolve relative due dates, and populate the **Homework summary**
+  sensor and **Wilma homework** card
+- **Initial AI homework lookback** (days, default 14): how far back to scan messages and
+  lesson-diary homework when enabling AI homework extraction; after that only newly arrived
+  messages and homework are analyzed
 
 ## Usage
 
@@ -82,6 +94,7 @@ Anna.
 | Upcoming exams | Sensor | Number of exams today or later; `exams` (soonest first, at most 15: date, subject, course, name, info, teachers, and grade when there is one) |
 | Latest exam grade | Sensor | Grade (or verbal assessment) of the most recent graded exam; id, date, subject, course, name, info, teachers, grade, verbal_grade, seen, `graded_exams` (the 10 newest: date, subject, course, grade, verbal_grade) |
 | Latest homework | Sensor | The newest homework text; date, subject, course, text, `recent_homework` (the 10 newest: date, subject, course, text) |
+| Homework summary | Sensor | Count of upcoming homework tasks; `ai_enabled`, `ai_task_entity_id`, `last_analyzed`, `today_count`, `tomorrow_count`, `upcoming_count`, `tasks` (with `due_date`, `subject`, `task`, `source`, `source_date`, `source_title`, `source_sender`, `url`), `summary_markdown` |
 | Recent message | Binary sensor | On while the latest message is within the recent threshold |
 | Recent bulletin | Binary sensor | On while a new bulletin appeared, or the latest is dated, within the threshold |
 | Recent attendance mark | Binary sensor | On while a new mark appeared, or the latest is dated, within the threshold |
@@ -282,6 +295,54 @@ automation:
             url: "{{ trigger.event.data.url }}"
 ```
 
+### Actions (services)
+
+Two response-returning actions let automations, scripts, voice assistants and dashboards browse and read any message from Wilma:
+
+- **`wilma.list_messages`** — Lists and filters a student's messages **without marking any as read**. Supports `entity_id`, `device_id`, or `student` (optional when only one student is configured), `folder` (`inbox`, `archive`, `outbox`, `drafts`, `appointments`), `only_unread`, `date` (`YYYY-MM-DD`), `after`, `before`, `sender`, `search` (subject, sender, and locally cached body text), `has_replies`, `is_event`, `limit` (default `20`), and `offset`.
+- **`wilma.get_message`** — Returns the full body (`content_html`, `content_markdown`), recipients and replies of a message by `message_id`. Uses the local cache first; fetching an uncached message (or setting `force_refresh: true`) reads it from Wilma and marks it as read there.
+- **`wilma.refresh_homework`** — Checks for new messages and lesson-diary homework, runs AI extraction when an `ai_task` entity is configured, and returns the updated daily `tasks` and `summary_markdown`. Pass `reprocess_days` (e.g. `14`) to re-analyze recent items.
+
+```yaml
+# Example: send a daily homework digest at 07:00 and 16:00
+automation:
+  - alias: "Wilma: daily homework digest"
+    trigger:
+      - platform: time
+        at:
+          - "07:00:00"
+          - "16:00:00"
+    action:
+      - action: wilma.refresh_homework
+        data:
+          student: Anna
+        response_variable: hw
+      - condition: template
+        value_template: "{{ hw.upcoming_count > 0 }}"
+      - action: notify.mobile_app_my_phone
+        data:
+          title: "Homework ({{ hw.upcoming_count }} upcoming)"
+          message: "{{ hw.summary_markdown }}"
+```
+
+```yaml
+action: wilma.list_messages
+data:
+  student: Anna
+  sender: Pia
+  after: "2026-12-01"
+  limit: 20
+response_variable: messages
+```
+
+```yaml
+action: wilma.get_message
+data:
+  student: Anna
+  message_id: 11010622
+response_variable: message
+```
+
 ### AI Summarization Example
 
 To use with Home Assistant's conversation agents for summarization:
@@ -415,6 +476,42 @@ attendance_count: sensor.wilma_anna_attendance_marks
 latest_bulletin: sensor.wilma_anna_latest_bulletin
 max_items: 10
 ```
+
+### Messages
+
+Browse, filter (by folder, search text, sender, day, and unread status) and read full Wilma
+messages and replies straight from Home Assistant using `wilma.list_messages` and
+`wilma.get_message`. Opening an uncached unread message marks it as read in Wilma.
+
+```yaml
+type: custom:wilma-messages-card
+entity: sensor.wilma_anna_latest_message
+limit: 10
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity` | | The student's latest message sensor (or any Wilma entity for that student) |
+| `folder` | `inbox` | Initial folder: `inbox`, `archive`, `outbox`, `drafts`, or `appointments` |
+| `limit` | `20` | Messages loaded per page (1–200) |
+| `title` | `Messages · {student}` | Override the card title |
+
+### Homework
+
+Daily homework grouped by due date (`Today`, `Tomorrow`, upcoming dates, and unscheduled),
+combining lesson-diary homework with tasks extracted from Wilma messages when an AI Task entity
+is configured.
+
+```yaml
+type: custom:wilma-homework-card
+entity: sensor.wilma_anna_homework_summary
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity` | | The student's homework summary sensor (or `latest_homework` sensor as fallback) |
+| `show_past` | `false` | Expand recently past tasks by default |
+| `title` | `Homework · {student}` | Override the card title |
 
 ### Attendance marks
 

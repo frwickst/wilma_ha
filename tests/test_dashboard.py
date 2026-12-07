@@ -129,6 +129,7 @@ const STUDENT_ENTITIES = {
     upcoming_exams: "upcoming_exams",
     latest_exam_grade: "latest_exam_grade",
     latest_homework: "latest_homework",
+    homework_summary: "homework_summary",
   },
   binary_sensor: {
     recent_message: "recent_message",
@@ -189,7 +190,7 @@ const dashboards = {
   ordered: [two, { students: ["bo", "dev_anna"] }],
   unknown: [two, { students: ["Nobody"] }],
   hidden: [two, { hide: ["overview", "calendar", "badges", "homework"] }],
-  hidden_all: [one, { hide: ["today", "week", "activity", "marks", "exams", "bulletins", "homework", "calendar", "account", "badges"] }],
+  hidden_all: [one, { hide: ["today", "week", "activity", "messages", "marks", "exams", "bulletins", "homework", "calendar", "account", "badges"] }],
 };
 for (const [name, [hass, options]] of Object.entries(dashboards)) {
   result.dashboards[name] = await dashboard.generate({ type: "custom:wilma", ...options }, hass);
@@ -271,11 +272,12 @@ def test_one_student(generated: dict[str, Any]) -> None:
         "custom:wilma-activity-card",
         "tile",
         "tile",
+        "custom:wilma-messages-card",
         "custom:wilma-marks-card",
         "custom:wilma-exams-card",
         "tile",
         "markdown",
-        "markdown",
+        "custom:wilma-homework-card",
         "calendar",
         "entities",
     ]
@@ -310,7 +312,8 @@ def test_one_student(generated: dict[str, Any]) -> None:
     markdown = [c["content"] for c in cards if c["type"] == "markdown"]
     assert "'sensor.wilma_anna_latest_bulletin'" in markdown[0]
     assert "content_markdown" in markdown[0]
-    assert "'sensor.wilma_anna_latest_homework'" in markdown[1]
+    hw_card = next(c for c in cards if c["type"] == "custom:wilma-homework-card")
+    assert hw_card["entity"] == "sensor.wilma_anna_homework_summary"
     account = cards[-1]
     assert [row["entity"] for row in account["entities"]] == [
         "sensor.wilma_username_last_update",
@@ -377,6 +380,7 @@ def test_two_students(generated: dict[str, Any]) -> None:
         "custom:wilma-next-lesson-card",
         "custom:wilma-schedule-card",
         "custom:wilma-activity-card",
+        "custom:wilma-messages-card",
         "custom:wilma-marks-card",
         "calendar",
         "entities",
@@ -477,6 +481,8 @@ def test_dashboard_yaml_uses_known_cards() -> None:
         "custom:wilma-timetable-card",
         "custom:wilma-next-lesson-card",
         "custom:wilma-activity-card",
+        "custom:wilma-messages-card",
+        "custom:wilma-homework-card",
         "custom:wilma-marks-card",
         "custom:wilma-exams-card",
     }
@@ -490,10 +496,9 @@ async def test_dashboard_yaml_templates_render(hass: HomeAssistant) -> None:
     markdown = [
         card["content"] for card in iter_cards(config) if card["type"] == "markdown"
     ]
-    bulletin, homework = (Template(content, hass) for content in markdown)
+    (bulletin,) = (Template(content, hass) for content in markdown)
 
     assert bulletin.async_render(parse_result=False) == "No bulletins"
-    assert homework.async_render(parse_result=False) == "No homework"
 
     hass.states.async_set(
         "sensor.wilma_anna_latest_bulletin",
@@ -505,34 +510,7 @@ async def test_dashboard_yaml_templates_render(hass: HomeAssistant) -> None:
             "url": "https://example.org/news/3",
         },
     )
-    hass.states.async_set(
-        "sensor.wilma_anna_latest_homework",
-        "Read chapter 3",
-        {
-            "date": "2026-11-03",
-            "subject": "Biology",
-            "text": "Read chapter 3",
-            "recent_homework": [
-                {"date": "2026-11-03", "subject": "Biology", "text": "Read\nchapter 3"},
-                {"date": "2026-11-02", "subject": "Maths", "text": "Exercises 1-4"},
-            ],
-        },
-    )
     assert bulletin.async_render(parse_result=False) == (
         "**Sports day**\n\n2026-11-04 · Principal\n\nBring **trainers**.\n\n"
         "[Open in Wilma](https://example.org/news/3)"
-    )
-    assert homework.async_render(parse_result=False) == (
-        "- **Biology** (2026-11-03): Read chapter 3\n"
-        "- **Maths** (2026-11-02): Exercises 1-4"
-    )
-
-    # Without the list, the latest homework stands in
-    hass.states.async_set(
-        "sensor.wilma_anna_latest_homework",
-        "Read chapter 3",
-        {"date": "2026-11-03", "subject": "Biology"},
-    )
-    assert homework.async_render(parse_result=False) == (
-        "- **Biology** (2026-11-03): Read chapter 3"
     )

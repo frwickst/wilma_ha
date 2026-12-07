@@ -14,14 +14,18 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import selector
 from wilhelmina import AuthenticationError, WilmaClient, WilmaError
 
 from .const import (
+    CONF_HOMEWORK_AI_LOOKBACK_DAYS,
+    CONF_HOMEWORK_AI_TASK_ENTITY,
     CONF_PASSWORD,
     CONF_RECENT_THRESHOLD_HOURS,
     CONF_SCAN_INTERVAL_MINUTES,
     CONF_SERVER_URL,
     CONF_USERNAME,
+    DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
     DEFAULT_RECENT_THRESHOLD_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
@@ -102,16 +106,26 @@ class WilmaConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class WilmaOptionsFlow(OptionsFlow):
-    """Polling interval and how long new items count as recent."""
+    """Polling interval, recent threshold, and optional AI homework tracker."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show and store the options."""
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            cleaned = dict(user_input)
+            ai_entity = cleaned.get(CONF_HOMEWORK_AI_TASK_ENTITY)
+            if not ai_entity:
+                cleaned.pop(CONF_HOMEWORK_AI_TASK_ENTITY, None)
+            return self.async_create_entry(data=cleaned)
 
         options = self.config_entry.options
+        ai_default = options.get(CONF_HOMEWORK_AI_TASK_ENTITY)
+        ai_key = (
+            probatio.Optional(CONF_HOMEWORK_AI_TASK_ENTITY, default=ai_default)
+            if ai_default
+            else probatio.Optional(CONF_HOMEWORK_AI_TASK_ENTITY)
+        )
         schema = probatio.Schema(
             {
                 probatio.Required(
@@ -126,6 +140,16 @@ class WilmaOptionsFlow(OptionsFlow):
                         CONF_RECENT_THRESHOLD_HOURS, DEFAULT_RECENT_THRESHOLD_HOURS
                     ),
                 ): probatio.All(probatio.Coerce(int), probatio.Range(min=1, max=168)),
+                ai_key: selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="ai_task")
+                ),
+                probatio.Required(
+                    CONF_HOMEWORK_AI_LOOKBACK_DAYS,
+                    default=options.get(
+                        CONF_HOMEWORK_AI_LOOKBACK_DAYS,
+                        DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
+                    ),
+                ): probatio.All(probatio.Coerce(int), probatio.Range(min=1, max=60)),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

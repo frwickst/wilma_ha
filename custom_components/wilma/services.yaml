@@ -1,0 +1,170 @@
+list_messages:
+  name: List messages
+  description: >-
+    List and filter a student's Wilma messages without marking any as read.
+  fields:
+    entity_id:
+      name: Student entity
+      description: Any Wilma entity belonging to the student (optional when only one student is configured).
+      selector:
+        entity:
+          integration: wilma
+    device_id:
+      name: Student device
+      description: The student's Wilma device (optional when only one student is configured).
+      selector:
+        device:
+          integration: wilma
+    student:
+      name: Student
+      description: Student name, first name, or Wilma user ID (optional when only one student is configured).
+      selector:
+        text:
+    folder:
+      name: Folder
+      description: Wilma message folder to list.
+      default: inbox
+      selector:
+        select:
+          options:
+            - label: Inbox
+              value: inbox
+            - label: Archive
+              value: archive
+            - label: Outbox
+              value: outbox
+            - label: Drafts
+              value: drafts
+            - label: Appointments
+              value: appointments
+    only_unread:
+      name: Only unread
+      description: Return only unread messages.
+      default: false
+      selector:
+        boolean:
+    date:
+      name: Date
+      description: Return only messages sent on this exact day (YYYY-MM-DD).
+      selector:
+        date:
+    after:
+      name: After
+      description: Return only messages on or after this date or ISO timestamp.
+      selector:
+        text:
+    before:
+      name: Before
+      description: Return only messages on or before this date or ISO timestamp.
+      selector:
+        text:
+    sender:
+      name: Sender
+      description: Case-insensitive partial match against the sender's name or code.
+      selector:
+        text:
+    search:
+      name: Search
+      description: Case-insensitive partial match against subject, sender, and locally cached body text.
+      selector:
+        text:
+    has_replies:
+      name: Has replies
+      description: Filter by whether the message thread has replies.
+      selector:
+        boolean:
+    is_event:
+      name: Is event
+      description: Filter by whether the message is an event message.
+      selector:
+        boolean:
+    limit:
+      name: Limit
+      description: Maximum number of messages to return.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          mode: box
+    offset:
+      name: Offset
+      description: Number of matching messages to skip for pagination.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10000
+          mode: box
+
+get_message:
+  name: Get message
+  description: >-
+    Fetch the full body and replies of a Wilma message by ID. Returns cached
+    content when available; fetching uncached messages from Wilma marks them as
+    read.
+  fields:
+    entity_id:
+      name: Student entity
+      description: Any Wilma entity belonging to the student (optional when only one student is configured).
+      selector:
+        entity:
+          integration: wilma
+    device_id:
+      name: Student device
+      description: The student's Wilma device (optional when only one student is configured).
+      selector:
+        device:
+          integration: wilma
+    student:
+      name: Student
+      description: Student name, first name, or Wilma user ID (optional when only one student is configured).
+      selector:
+        text:
+    message_id:
+      name: Message ID
+      description: Numeric ID of the message (from wilma.list_messages or the latest message sensor).
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 2147483647
+          mode: box
+    force_refresh:
+      name: Force refresh
+      description: Fetch fresh content from Wilma even if cached locally (marks the message as read in Wilma).
+      default: false
+      selector:
+        boolean:
+
+refresh_homework:
+  name: Refresh homework summary
+  description: >-
+    Check for new Wilma messages and lesson-diary homework, run AI extraction
+    when an AI Task entity is configured, and return the daily homework summary.
+  fields:
+    entity_id:
+      name: Student entity
+      description: Any Wilma entity belonging to the student (optional when only one student is configured).
+      selector:
+        entity:
+          integration: wilma
+    device_id:
+      name: Student device
+      description: The student's Wilma device (optional when only one student is configured).
+      selector:
+        device:
+          integration: wilma
+    student:
+      name: Student
+      description: Student name, first name, or Wilma user ID (optional when only one student is configured).
+      selector:
+        text:
+    reprocess_days:
+      name: Reprocess days
+      description: Optionally re-analyze all messages and homework from the last N days.
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box

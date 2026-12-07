@@ -33,6 +33,7 @@ from .const import (
     RECENT_MARKS,
     RECENT_MESSAGES,
     SENSOR_ATTENDANCE_COUNT,
+    SENSOR_HOMEWORK_SUMMARY,
     SENSOR_LAST_UPDATE,
     SENSOR_LATEST_ATTENDANCE_MARK,
     SENSOR_LATEST_BULLETIN,
@@ -62,6 +63,7 @@ from .coordinator import (
     week_start,
 )
 from .entity import WilmaAccountEntity, WilmaStudentEntity
+from .homework_ai import summarize_homework
 
 
 async def async_setup_entry(
@@ -117,6 +119,9 @@ async def async_setup_entry(
                 ),
                 WilmaLatestHomeworkSensor(
                     coordinator, entry, student, SENSOR_LATEST_HOMEWORK
+                ),
+                WilmaHomeworkSummarySensor(
+                    coordinator, entry, student, SENSOR_HOMEWORK_SUMMARY
                 ),
             ]
         )
@@ -593,3 +598,33 @@ class WilmaLatestHomeworkSensor(WilmaStudentSensor):
             for entry in homework[:RECENT_HOMEWORK]
         ]
         return attrs
+
+
+class WilmaHomeworkSummarySensor(WilmaStudentSensor):
+    """Daily homework summary combining lesson diary and AI-extracted message tasks."""
+
+    _attr_icon = "mdi:notebook-check-outline"
+    _attr_native_unit_of_measurement = "tasks"
+
+    def _today(self) -> date:
+        return datetime.now(self.coordinator.timezone).date()
+
+    def _value(self, student: StudentData) -> int:
+        return int(summarize_homework(student.homework_tasks, self._today())["upcoming_count"])
+
+    def _attributes(self, student: StudentData) -> dict[str, Any]:
+        summary = summarize_homework(student.homework_tasks, self._today())
+        return {
+            "ai_enabled": student.homework_ai_enabled,
+            "ai_task_entity_id": student.homework_ai_entity_id,
+            "last_analyzed": (
+                student.homework_last_analyzed.isoformat()
+                if student.homework_last_analyzed
+                else None
+            ),
+            "today_count": summary["today_count"],
+            "tomorrow_count": summary["tomorrow_count"],
+            "upcoming_count": summary["upcoming_count"],
+            "tasks": list(student.homework_tasks),
+            "summary_markdown": summary["summary_markdown"],
+        }

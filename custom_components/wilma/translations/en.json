@@ -26,11 +26,15 @@
         "title": "Wilma options",
         "data": {
           "scan_interval_minutes": "Update interval (minutes)",
-          "recent_threshold_hours": "Recent threshold (hours)"
+          "recent_threshold_hours": "Recent threshold (hours)",
+          "homework_ai_task_entity": "AI Task entity for homework extraction (optional)",
+          "homework_ai_lookback_days": "Initial AI homework lookback (days)"
         },
         "data_description": {
           "scan_interval_minutes": "How often to fetch data from Wilma.",
-          "recent_threshold_hours": "How long new messages, bulletins and lesson marks count as recent."
+          "recent_threshold_hours": "How long new messages, bulletins and lesson marks count as recent.",
+          "homework_ai_task_entity": "Pick any Home Assistant AI Task entity (e.g. Google Gemini, OpenAI, Ollama) to extract homework from messages and resolve due dates. Leave empty to disable.",
+          "homework_ai_lookback_days": "How many days of past messages and lesson-diary homework to scan when enabling AI homework tracking."
         }
       }
     }
@@ -82,6 +86,9 @@
       "latest_homework": {
         "name": "Latest homework"
       },
+      "homework_summary": {
+        "name": "Homework summary"
+      },
       "last_update": {
         "name": "Last update"
       }
@@ -106,6 +113,118 @@
       },
       "exams": {
         "name": "Exams"
+      }
+    }
+  },
+  "services": {
+    "list_messages": {
+      "name": "List messages",
+      "description": "List and filter a student's Wilma messages without marking any as read.",
+      "fields": {
+        "entity_id": {
+          "name": "Student entity",
+          "description": "Any Wilma entity belonging to the student (optional when only one student is configured)."
+        },
+        "device_id": {
+          "name": "Student device",
+          "description": "The student's Wilma device (optional when only one student is configured)."
+        },
+        "student": {
+          "name": "Student",
+          "description": "Student name, first name, or Wilma user ID (optional when only one student is configured)."
+        },
+        "folder": {
+          "name": "Folder",
+          "description": "Wilma message folder to list."
+        },
+        "only_unread": {
+          "name": "Only unread",
+          "description": "Return only unread messages."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Return only messages sent on this exact day (YYYY-MM-DD)."
+        },
+        "after": {
+          "name": "After",
+          "description": "Return only messages on or after this date or ISO timestamp."
+        },
+        "before": {
+          "name": "Before",
+          "description": "Return only messages on or before this date or ISO timestamp."
+        },
+        "sender": {
+          "name": "Sender",
+          "description": "Case-insensitive partial match against the sender's name or code."
+        },
+        "search": {
+          "name": "Search",
+          "description": "Case-insensitive partial match against subject, sender, and locally cached body text."
+        },
+        "has_replies": {
+          "name": "Has replies",
+          "description": "Filter by whether the message thread has replies."
+        },
+        "is_event": {
+          "name": "Is event",
+          "description": "Filter by whether the message is an event message."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "Maximum number of messages to return."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Number of matching messages to skip for pagination."
+        }
+      }
+    },
+    "get_message": {
+      "name": "Get message",
+      "description": "Fetch the full body and replies of a Wilma message by ID. Returns cached content when available; fetching uncached messages from Wilma marks them as read.",
+      "fields": {
+        "entity_id": {
+          "name": "Student entity",
+          "description": "Any Wilma entity belonging to the student (optional when only one student is configured)."
+        },
+        "device_id": {
+          "name": "Student device",
+          "description": "The student's Wilma device (optional when only one student is configured)."
+        },
+        "student": {
+          "name": "Student",
+          "description": "Student name, first name, or Wilma user ID (optional when only one student is configured)."
+        },
+        "message_id": {
+          "name": "Message ID",
+          "description": "Numeric ID of the message (from wilma.list_messages or the latest message sensor)."
+        },
+        "force_refresh": {
+          "name": "Force refresh",
+          "description": "Fetch fresh content from Wilma even if cached locally (marks the message as read in Wilma)."
+        }
+      }
+    },
+    "refresh_homework": {
+      "name": "Refresh homework summary",
+      "description": "Check for new Wilma messages and lesson-diary homework, run AI extraction when an AI Task entity is configured, and return the daily homework summary.",
+      "fields": {
+        "entity_id": {
+          "name": "Student entity",
+          "description": "Any Wilma entity belonging to the student (optional when only one student is configured)."
+        },
+        "device_id": {
+          "name": "Student device",
+          "description": "The student's Wilma device (optional when only one student is configured)."
+        },
+        "student": {
+          "name": "Student",
+          "description": "Student name, first name, or Wilma user ID (optional when only one student is configured)."
+        },
+        "reprocess_days": {
+          "name": "Reprocess days",
+          "description": "Optionally re-analyze all messages and homework from the last N days."
+        }
       }
     }
   }

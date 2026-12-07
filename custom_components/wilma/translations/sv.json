@@ -26,11 +26,15 @@
         "title": "Inställningar för Wilma",
         "data": {
           "scan_interval_minutes": "Uppdateringsintervall (minuter)",
-          "recent_threshold_hours": "Gräns för nytt (timmar)"
+          "recent_threshold_hours": "Gräns för nytt (timmar)",
+          "homework_ai_task_entity": "AI Task-entitet för läxextrahering (valfritt)",
+          "homework_ai_lookback_days": "Inledande AI-återblick (dagar)"
         },
         "data_description": {
           "scan_interval_minutes": "Hur ofta data hämtas från Wilma.",
-          "recent_threshold_hours": "Hur länge nya meddelanden, anslag och lektionsanteckningar räknas som nya."
+          "recent_threshold_hours": "Hur länge nya meddelanden, anslag och lektionsanteckningar räknas som nya.",
+          "homework_ai_task_entity": "Välj valfri AI Task-entitet i Home Assistant (t.ex. Google Gemini, OpenAI, Ollama) för att extrahera läxor ur meddelanden och tolka datum. Lämna tomt för att inaktivera.",
+          "homework_ai_lookback_days": "Hur många dagar bakåt meddelanden och läxor skannas när AI-läxspårningen aktiveras."
         }
       }
     }
@@ -82,6 +86,9 @@
       "latest_homework": {
         "name": "Senaste läxa"
       },
+      "homework_summary": {
+        "name": "Läxsammanfattning"
+      },
       "last_update": {
         "name": "Senaste uppdatering"
       }
@@ -106,6 +113,118 @@
       },
       "exams": {
         "name": "Prov"
+      }
+    }
+  },
+  "services": {
+    "list_messages": {
+      "name": "Lista meddelanden",
+      "description": "Lista och filtrera en elevs Wilma-meddelanden utan att markera dem som lästa.",
+      "fields": {
+        "entity_id": {
+          "name": "Elevens entitet",
+          "description": "Valfri Wilma-entitet som tillhör eleven (valfritt om endast en elev är konfigurerad)."
+        },
+        "device_id": {
+          "name": "Elevens enhet",
+          "description": "Elevens Wilma-enhet (valfritt om endast en elev är konfigurerad)."
+        },
+        "student": {
+          "name": "Elev",
+          "description": "Elevens namn, förnamn eller Wilma-användar-ID (valfritt om endast en elev är konfigurerad)."
+        },
+        "folder": {
+          "name": "Mapp",
+          "description": "Wilma-mapp som ska listas."
+        },
+        "only_unread": {
+          "name": "Endast olästa",
+          "description": "Returnera endast olästa meddelanden."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Returnera endast meddelanden skickade denna dag (ÅÅÅÅ-MM-DD)."
+        },
+        "after": {
+          "name": "Från",
+          "description": "Returnera endast meddelanden från och med detta datum eller denna tidsstämpel."
+        },
+        "before": {
+          "name": "Till",
+          "description": "Returnera endast meddelanden till och med detta datum eller denna tidsstämpel."
+        },
+        "sender": {
+          "name": "Avsändare",
+          "description": "Skiftlägesokänslig delsökning på avsändarens namn eller kod."
+        },
+        "search": {
+          "name": "Sök",
+          "description": "Skiftlägesokänslig delsökning på ämne, avsändare och lokalt cachad text."
+        },
+        "has_replies": {
+          "name": "Har svar",
+          "description": "Filtrera på om meddelandetråden har svar."
+        },
+        "is_event": {
+          "name": "Händelsemeddelande",
+          "description": "Filtrera på om meddelandet är ett händelsemeddelande."
+        },
+        "limit": {
+          "name": "Gräns",
+          "description": "Högsta antal meddelanden att returnera."
+        },
+        "offset": {
+          "name": "Förskjutning",
+          "description": "Antal matchande meddelanden att hoppa över för sidnumrering."
+        }
+      }
+    },
+    "get_message": {
+      "name": "Hämta meddelande",
+      "description": "Hämta fullständig text och svar för ett Wilma-meddelande med ID. Returnerar cachat innehåll om det finns; hämtning från Wilma markerar meddelandet som läst.",
+      "fields": {
+        "entity_id": {
+          "name": "Elevens entitet",
+          "description": "Valfri Wilma-entitet som tillhör eleven (valfritt om endast en elev är konfigurerad)."
+        },
+        "device_id": {
+          "name": "Elevens enhet",
+          "description": "Elevens Wilma-enhet (valfritt om endast en elev är konfigurerad)."
+        },
+        "student": {
+          "name": "Elev",
+          "description": "Elevens namn, förnamn eller Wilma-användar-ID (valfritt om endast en elev är konfigurerad)."
+        },
+        "message_id": {
+          "name": "Meddelande-ID",
+          "description": "Numeriskt ID för meddelandet."
+        },
+        "force_refresh": {
+          "name": "Tvinga uppdatering",
+          "description": "Hämta nytt innehåll från Wilma även om det finns i cachen (markerar meddelandet som läst i Wilma)."
+        }
+      }
+    },
+    "refresh_homework": {
+      "name": "Uppdatera läxsammanfattning",
+      "description": "Kontrollera nya Wilma-meddelanden och läxor, kör AI-extrahering om en AI Task-entitet är vald och returnera dagslistan.",
+      "fields": {
+        "entity_id": {
+          "name": "Elevens entitet",
+          "description": "Valfri Wilma-entitet som tillhör eleven (valfritt om endast en elev är konfigurerad)."
+        },
+        "device_id": {
+          "name": "Elevens enhet",
+          "description": "Elevens Wilma-enhet (valfritt om endast en elev är konfigurerad)."
+        },
+        "student": {
+          "name": "Elev",
+          "description": "Elevens namn, förnamn eller Wilma-användar-ID (valfritt om endast en elev är konfigurerad)."
+        },
+        "reprocess_days": {
+          "name": "Analysera om (dagar)",
+          "description": "Analysera valfritt om meddelanden och läxor från de senaste N dagarna."
+        }
       }
     }
   }

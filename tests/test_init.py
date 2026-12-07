@@ -34,6 +34,7 @@ STUDENT_ENTITIES = {
         "upcoming_exams",
         "latest_exam_grade",
         "latest_homework",
+        "homework_summary",
     ),
     "binary_sensor": ("recent_message", "recent_bulletin", "recent_attendance"),
     "calendar": ("schedule", "exams"),

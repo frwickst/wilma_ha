@@ -27,6 +27,7 @@ const STUDENT_KEYS = new Set([
   "next_exam",
   "latest_exam_grade",
   "latest_homework",
+  "homework_summary",
   "schedule",
 ]);
 
@@ -107,6 +108,43 @@ const STRINGS = {
     no_students_text:
       "Set up the Wilma integration under Settings → Devices & services. Its students appear here once it has loaded; refresh the page after adding it.",
     unknown_students: "Not found among the Wilma students: {names}",
+    // Messages card
+    messages: "Messages",
+    no_messages: "No messages",
+    loading_messages: "Loading messages…",
+    loading_message: "Loading message…",
+    messages_error: "Could not load messages",
+    message_error: "Could not load message",
+    search_messages: "Search messages",
+    sender_filter: "Sender",
+    date_filter: "Date",
+    only_unread: "Unread",
+    filters: "Filters",
+    clear_filters: "Clear",
+    refresh: "Refresh",
+    back: "Back",
+    load_more: "Load more",
+    replies_label: "Replies",
+    recipients_label: "To",
+    folder: "Folder",
+    folder_inbox: "Inbox",
+    folder_archive: "Archive",
+    folder_outbox: "Outbox",
+    folder_drafts: "Drafts",
+    folder_appointments: "Appointments",
+    limit: "Messages per page",
+    mark_read_note: "Opening an unread message marks it as read in Wilma.",
+    messages_count: "{shown} of {total}",
+    // Homework card
+    homework_upcoming: "{count} upcoming",
+    homework_no_due_date: "No due date",
+    homework_earlier: "Earlier",
+    homework_source_diary: "Lesson diary",
+    homework_source_message: "Message",
+    homework_ai_badge: "AI",
+    show_past: "Show earlier ({count})",
+    hide_past: "Hide earlier",
+    show_past_option: "Show earlier tasks",
   },
   fi: {
     schedule: "Lukujärjestys",
@@ -165,6 +203,41 @@ const STRINGS = {
     no_students_text:
       "Ota Wilma-integraatio käyttöön kohdassa Asetukset → Laitteet ja palvelut. Oppilaat näkyvät täällä, kun se on latautunut; päivitä sivu lisäämisen jälkeen.",
     unknown_students: "Ei löytynyt Wilma-oppilaista: {names}",
+    messages: "Viestit",
+    no_messages: "Ei viestejä",
+    loading_messages: "Ladataan viestejä…",
+    loading_message: "Ladataan viestiä…",
+    messages_error: "Viestejä ei voitu ladata",
+    message_error: "Viestiä ei voitu ladata",
+    search_messages: "Hae viesteistä",
+    sender_filter: "Lähettäjä",
+    date_filter: "Päivämäärä",
+    only_unread: "Lukemattomat",
+    filters: "Suodattimet",
+    clear_filters: "Tyhjennä",
+    refresh: "Päivitä",
+    back: "Takaisin",
+    load_more: "Lataa lisää",
+    replies_label: "Vastaukset",
+    recipients_label: "Vastaanottajat",
+    folder: "Kansio",
+    folder_inbox: "Saapuneet",
+    folder_archive: "Arkisto",
+    folder_outbox: "Lähetetyt",
+    folder_drafts: "Luonnokset",
+    folder_appointments: "Tapaamiset",
+    limit: "Viestejä sivulla",
+    mark_read_note: "Lukemattoman viestin avaaminen merkitsee sen luetuksi Wilmassa.",
+    messages_count: "{shown} / {total}",
+    homework_upcoming: "{count} tulevaa",
+    homework_no_due_date: "Ei määräpäivää",
+    homework_earlier: "Aiemmat",
+    homework_source_diary: "Tuntipäiväkirja",
+    homework_source_message: "Viesti",
+    homework_ai_badge: "AI",
+    show_past: "Näytä aiemmat ({count})",
+    hide_past: "Piilota aiemmat",
+    show_past_option: "Näytä aiemmat tehtävät",
   },
   sv: {
     schedule: "Schema",
@@ -223,6 +296,41 @@ const STRINGS = {
     no_students_text:
       "Lägg till Wilma-integrationen under Inställningar → Enheter och tjänster. Eleverna visas här när den har laddats; uppdatera sidan efter att du lagt till den.",
     unknown_students: "Hittades inte bland eleverna i Wilma: {names}",
+    messages: "Meddelanden",
+    no_messages: "Inga meddelanden",
+    loading_messages: "Läser in meddelanden…",
+    loading_message: "Läser in meddelande…",
+    messages_error: "Kunde inte läsa in meddelanden",
+    message_error: "Kunde inte läsa in meddelandet",
+    search_messages: "Sök meddelanden",
+    sender_filter: "Avsändare",
+    date_filter: "Datum",
+    only_unread: "Olästa",
+    filters: "Filter",
+    clear_filters: "Rensa",
+    refresh: "Uppdatera",
+    back: "Tillbaka",
+    load_more: "Läs in fler",
+    replies_label: "Svar",
+    recipients_label: "Till",
+    folder: "Mapp",
+    folder_inbox: "Inkorg",
+    folder_archive: "Arkiv",
+    folder_outbox: "Skickat",
+    folder_drafts: "Utkast",
+    folder_appointments: "Möten",
+    limit: "Meddelanden per sida",
+    mark_read_note: "Att öppna ett oläst meddelande markerar det som läst i Wilma.",
+    messages_count: "{shown} av {total}",
+    homework_upcoming: "{count} kommande",
+    homework_no_due_date: "Utan datum",
+    homework_earlier: "Tidigare",
+    homework_source_diary: "Lektionsdagbok",
+    homework_source_message: "Meddelande",
+    homework_ai_badge: "AI",
+    show_past: "Visa tidigare ({count})",
+    hide_past: "Dölj tidigare",
+    show_past_option: "Visa tidigare uppgifter",
   },
 };
 
@@ -1940,6 +2048,983 @@ class WilmaExamsCard extends WilmaCard {
   }
 }
 
+/* ---------- Messages ---------- */
+
+const MESSAGE_FOLDERS = ["inbox", "archive", "outbox", "drafts", "appointments"];
+
+function formatWilmaTimestamp(hass, timestamp, now) {
+  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(String(timestamp ?? ""));
+  if (!match) return String(timestamp ?? "");
+  return whenText(hass, { date: match[1], hours: +match[2], minutes: +match[3] }, now);
+}
+
+function formatInlineMarkdown(escaped) {
+  let out = escaped.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    (_, label, url) =>
+      `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
+  );
+  out = out.replace(
+    /(^|[\s(])(https?:\/\/[^\s<)]+)/g,
+    (_, prefix, url) =>
+      `${prefix}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
+  );
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  return out;
+}
+
+/* Renders markdown/plain message text safely without injecting raw HTML. */
+function renderMessageText(text) {
+  if (!present(text)) return "";
+  const normalized = String(text).replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return "";
+  const blocks = normalized.split(/\n{2,}/);
+  return blocks
+    .map((block) => {
+      const lines = block.split("\n");
+      if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
+        const items = lines
+          .map((line) => `<li>${formatInlineMarkdown(esc(line.replace(/^\s*[-*]\s+/, "")))}</li>`)
+          .join("");
+        return `<ul class="msg-bullets">${items}</ul>`;
+      }
+      return `<p>${lines.map((line) => formatInlineMarkdown(esc(line))).join("<br>")}</p>`;
+    })
+    .join("");
+}
+
+function callWilmaService(hass, service, serviceData) {
+  if (typeof hass?.callWS !== "function") return null;
+  return hass
+    .callWS({
+      type: "call_service",
+      domain: DOMAIN,
+      service,
+      service_data: serviceData,
+      return_response: true,
+    })
+    .then((result) => result?.response ?? result);
+}
+
+class WilmaMessagesCard extends WilmaCard {
+  static styles = `
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      margin-bottom: 10px;
+    }
+    .toolbar input[type="search"], .toolbar input[type="text"],
+    .toolbar input[type="date"], .toolbar select {
+      font: inherit; font-size: 0.85rem; color: var(--primary-text-color);
+      background: var(--secondary-background-color);
+      border: 1px solid var(--divider-color); border-radius: 6px;
+      padding: 5px 8px; min-height: 30px; box-sizing: border-box;
+    }
+    .toolbar .search { flex: 1 1 140px; min-width: 110px; }
+    .toolbar .folder { flex: 0 1 auto; }
+    .filters-row {
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      margin-bottom: 10px;
+    }
+    .filters-row input { flex: 1 1 120px; min-width: 100px; }
+    .btn {
+      font: inherit; font-size: 0.8rem; color: var(--primary-text-color);
+      background: var(--secondary-background-color);
+      border: 1px solid var(--divider-color); border-radius: 6px;
+      padding: 4px 9px; cursor: pointer; display: inline-flex;
+      align-items: center; gap: 4px; min-height: 30px; box-sizing: border-box;
+    }
+    .btn:hover { border-color: var(--primary-color); }
+    .btn.active {
+      background: var(--primary-color); color: var(--text-primary-color, #fff);
+      border-color: var(--primary-color);
+    }
+    .btn-icon { padding: 4px 7px; }
+    .msg-row {
+      display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+      background: none; border: 0; padding: 9px 4px; cursor: pointer;
+      border-radius: 6px;
+    }
+    .msg-row:hover { background: var(--secondary-background-color); }
+    .msg-item + .msg-item { border-top: 1px solid var(--divider-color); }
+    .msg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .msg-subject {
+      min-width: 0; overflow-wrap: anywhere;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .msg-item.unread .msg-subject { font-weight: 600; }
+    .unread-dot {
+      width: 7px; height: 7px; border-radius: 50%; flex: none;
+      background: var(--primary-color); display: inline-block;
+    }
+    .msg-time { flex: none; font-size: 0.78rem; color: var(--secondary-text-color); }
+    .msg-sub {
+      display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center;
+      font-size: 0.82rem; color: var(--secondary-text-color); margin-top: 2px;
+    }
+    .msg-pill {
+      font-size: 0.72rem; padding: 1px 6px; border-radius: 999px;
+      background: var(--secondary-background-color);
+      border: 1px solid var(--divider-color);
+    }
+    .footer {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-top: 10px; font-size: 0.8rem; color: var(--secondary-text-color);
+    }
+    .note { font-size: 0.75rem; color: var(--secondary-text-color); margin-top: 6px; }
+    .reader-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 10px;
+    }
+    .reader-title { font-size: 1.05rem; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+    .reader-meta {
+      font-size: 0.82rem; color: var(--secondary-text-color);
+      display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--divider-color);
+    }
+    .reader-body { font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .reader-body p { margin: 0 0 10px; }
+    .reader-body p:last-child { margin-bottom: 0; }
+    .reader-body a { color: var(--primary-color); }
+    .msg-bullets { margin: 0 0 10px; padding-left: 20px; }
+    .replies {
+      margin-top: 16px; padding-top: 12px;
+      border-top: 1px solid var(--divider-color);
+    }
+    .replies-heading {
+      font-size: 0.82rem; font-weight: 600; color: var(--secondary-text-color);
+      margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.03em;
+    }
+    .reply {
+      padding: 8px 10px; border-radius: 8px;
+      background: var(--secondary-background-color); margin-bottom: 8px;
+    }
+    .reply-head {
+      display: flex; justify-content: space-between; gap: 8px;
+      font-size: 0.8rem; color: var(--secondary-text-color); margin-bottom: 4px;
+    }
+    .reply-sender { font-weight: 600; color: var(--primary-text-color); }
+    .wilma-link {
+      font-size: 0.82rem; color: var(--primary-color); text-decoration: none;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .wilma-link:hover { text-decoration: underline; }
+    .loading { padding: 14px 0; text-align: center; color: var(--secondary-text-color); font-size: 0.875rem; }
+  `;
+
+  constructor() {
+    super();
+    this._folder = "inbox";
+    this._onlyUnread = false;
+    this._search = "";
+    this._sender = "";
+    this._date = "";
+    this._showFilters = false;
+    this._messages = null;
+    this._totalCount = 0;
+    this._hasMore = false;
+    this._offset = 0;
+    this._loadingList = false;
+    this._listError = null;
+    this._selectedId = null;
+    this._selectedMessage = null;
+    this._loadingMessage = false;
+    this._messageError = null;
+    this._listRequestId = 0;
+    this._messageRequestId = 0;
+    this._loadedKey = null;
+    this._searchTimer = undefined;
+    this._eventsBound = false;
+  }
+
+  static getStubConfig(hass) {
+    const { latest_message } = firstStudentEntities(hass, ["latest_message"]);
+    return { ...(latest_message ? { entity: latest_message } : {}), limit: 10 };
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "entity", selector: { entity: { filter: { integration: DOMAIN, domain: "sensor" } } } },
+        {
+          name: "folder",
+          selector: {
+            select: {
+              options: MESSAGE_FOLDERS.map((value) => ({ value, label: t(undefined, `folder_${value}`) })),
+            },
+          },
+        },
+        { name: "limit", selector: { number: { min: 1, max: 100, mode: "box" } } },
+        { name: "title", selector: { text: {} } },
+      ],
+      computeLabel: (item) => t(undefined, item.name),
+    };
+  }
+
+  validateConfig(config) {
+    if (config.folder !== undefined && !MESSAGE_FOLDERS.includes(config.folder)) {
+      throw new Error(`folder must be one of: ${MESSAGE_FOLDERS.join(", ")}`);
+    }
+    if (config.limit !== undefined && !(Number.isInteger(config.limit) && config.limit > 0 && config.limit <= 200)) {
+      throw new Error("limit must be a whole number between 1 and 200");
+    }
+  }
+
+  setConfig(config) {
+    this._folder = config?.folder || "inbox";
+    this._loadedKey = null;
+    super.setConfig(config);
+  }
+
+  connectedCallback() {
+    this._bindEvents();
+    super.connectedCallback();
+    this._maybeAutoLoad();
+  }
+
+  disconnectedCallback() {
+    clearTimeout(this._searchTimer);
+    this._searchTimer = undefined;
+    super.disconnectedCallback();
+  }
+
+  entityIds() {
+    const entity = this.resolve("entity", "latest_message");
+    return entity ? [entity] : [];
+  }
+
+  _targetParams() {
+    const entity = this.resolve("entity", "latest_message");
+    if (entity) return { entity_id: entity };
+    if (this._config?.student) return { device_id: this._config.student };
+    return {};
+  }
+
+  _limit() {
+    return this._config?.limit ?? 20;
+  }
+
+  _bindEvents() {
+    if (this._eventsBound || typeof this.shadowRoot?.addEventListener !== "function") return;
+    this._eventsBound = true;
+
+    this.shadowRoot.addEventListener("click", (event) => {
+      const target = event.target?.closest?.("[data-action]");
+      if (!target) return;
+      const action = target.dataset.action;
+      if (action === "open") {
+        const id = Number(target.dataset.id);
+        if (Number.isInteger(id) && id > 0) this.openMessage(id);
+      } else if (action === "back") {
+        this.closeMessage();
+      } else if (action === "refresh") {
+        if (this._selectedId) this.openMessage(this._selectedId, true);
+        else this.loadMessages({ append: false });
+      } else if (action === "toggle-unread") {
+        this._onlyUnread = !this._onlyUnread;
+        this.loadMessages({ append: false });
+      } else if (action === "toggle-filters") {
+        this._showFilters = !this._showFilters;
+        this._update();
+      } else if (action === "clear-filters") {
+        this._search = "";
+        this._sender = "";
+        this._date = "";
+        this._onlyUnread = false;
+        this.loadMessages({ append: false });
+      } else if (action === "load-more") {
+        this.loadMessages({ append: true });
+      }
+    });
+
+    this.shadowRoot.addEventListener("change", (event) => {
+      const field = event.target?.dataset?.field;
+      if (!field) return;
+      if (field === "folder") {
+        this._folder = event.target.value;
+        this.loadMessages({ append: false });
+      } else if (field === "date") {
+        this._date = event.target.value;
+        this.loadMessages({ append: false });
+      } else if (field === "sender") {
+        this._sender = event.target.value;
+        this.loadMessages({ append: false });
+      } else if (field === "search") {
+        this._search = event.target.value;
+        this.loadMessages({ append: false });
+      }
+    });
+
+    this.shadowRoot.addEventListener("input", (event) => {
+      const field = event.target?.dataset?.field;
+      if (field !== "search" && field !== "sender") return;
+      if (field === "search") this._search = event.target.value;
+      if (field === "sender") this._sender = event.target.value;
+      clearTimeout(this._searchTimer);
+      this._searchTimer = setTimeout(() => this.loadMessages({ append: false }), 350);
+    });
+  }
+
+  _update() {
+    const active = this.shadowRoot?.activeElement;
+    const activeField = active?.dataset?.field;
+    const selectionStart = typeof active?.selectionStart === "number" ? active.selectionStart : null;
+    const selectionEnd = typeof active?.selectionEnd === "number" ? active.selectionEnd : null;
+
+    super._update();
+
+    if (activeField && typeof this.shadowRoot?.querySelector === "function") {
+      const restored = this.shadowRoot.querySelector(`[data-field="${activeField}"]`);
+      if (restored && typeof restored.focus === "function") {
+        restored.focus();
+        if (selectionStart !== null && typeof restored.setSelectionRange === "function") {
+          try {
+            restored.setSelectionRange(selectionStart, selectionEnd ?? selectionStart);
+          } catch (err) {
+            // Input types such as date do not support setSelectionRange
+          }
+        }
+      }
+    }
+    this._maybeAutoLoad();
+  }
+
+  _maybeAutoLoad() {
+    if (!this._config || !this._hass || typeof this._hass.callWS !== "function") return;
+    const entity = this.resolve("entity", "latest_message");
+    const key = `${entity || this._config.student || ""}|${this._folder}`;
+    if (this._loadedKey === key || this._loadingList) return;
+    this._loadedKey = key;
+    this.loadMessages({ append: false });
+  }
+
+  async loadMessages({ append = false } = {}) {
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    const requestId = ++this._listRequestId;
+    const offset = append ? this._offset : 0;
+    const data = {
+      ...this._targetParams(),
+      folder: this._folder,
+      only_unread: this._onlyUnread,
+      limit: this._limit(),
+      offset,
+    };
+    if (this._search.trim()) data.search = this._search.trim();
+    if (this._sender.trim()) data.sender = this._sender.trim();
+    if (this._date) data.date = this._date;
+
+    this._loadingList = true;
+    this._listError = null;
+    this._update();
+
+    try {
+      const response = await callWilmaService(this._hass, "list_messages", data);
+      if (requestId !== this._listRequestId) return;
+      const incoming = asList(response?.messages);
+      this._messages = append && Array.isArray(this._messages) ? [...this._messages, ...incoming] : incoming;
+      this._totalCount = Number(response?.total_count ?? this._messages.length);
+      this._hasMore = Boolean(response?.has_more);
+      this._offset = offset + incoming.length;
+    } catch (err) {
+      if (requestId !== this._listRequestId) return;
+      this._listError = err?.message || t(this._hass, "messages_error");
+    } finally {
+      if (requestId === this._listRequestId) {
+        this._loadingList = false;
+        this._update();
+      }
+    }
+  }
+
+  async openMessage(messageId, forceRefresh = false) {
+    this._selectedId = messageId;
+    this._messageError = null;
+    if (!forceRefresh && this._selectedMessage?.id === messageId) {
+      this._update();
+      return;
+    }
+    this._selectedMessage = null;
+    if (!this._hass || typeof this._hass.callWS !== "function") {
+      this._update();
+      return;
+    }
+    const requestId = ++this._messageRequestId;
+    this._loadingMessage = true;
+    this._update();
+
+    try {
+      const response = await callWilmaService(this._hass, "get_message", {
+        ...this._targetParams(),
+        message_id: messageId,
+        force_refresh: forceRefresh,
+      });
+      if (requestId !== this._messageRequestId) return;
+      this._selectedMessage = response || null;
+      // Reflect read state in the loaded list immediately
+      if (Array.isArray(this._messages)) {
+        this._messages = this._messages.map((item) =>
+          item.id === messageId ? { ...item, unread: false, has_cached_content: true } : item
+        );
+      }
+    } catch (err) {
+      if (requestId !== this._messageRequestId) return;
+      this._messageError = err?.message || t(this._hass, "message_error");
+    } finally {
+      if (requestId === this._messageRequestId) {
+        this._loadingMessage = false;
+        this._update();
+      }
+    }
+  }
+
+  closeMessage() {
+    this._selectedId = null;
+    this._selectedMessage = null;
+    this._messageError = null;
+    this._loadingMessage = false;
+    this._update();
+  }
+
+  _fallbackMessages(entityId) {
+    const attrs = attributes(this._hass, entityId);
+    if (!attrs) return [];
+    const recent = asList(attrs.recent_messages).filter((m) => m && typeof m === "object");
+    if (recent.length) return recent;
+    if (present(attrs.subject)) {
+      return [
+        {
+          id: attrs.id,
+          subject: attrs.subject,
+          sender: attrs.sender,
+          timestamp: attrs.timestamp,
+          unread: false,
+          has_cached_content: present(attrs.content_markdown) || present(attrs.content),
+        },
+      ];
+    }
+    return [];
+  }
+
+  _renderReader(hass, now) {
+    const msg = this._selectedMessage;
+    const wilmaUrl = safeUrl(msg?.url);
+    const topBar = `<div class="reader-bar">
+      <button type="button" class="btn" data-action="back">${icon("mdi:arrow-left")}<span>${esc(
+        t(hass, "back")
+      )}</span></button>
+      <div style="display:flex;gap:6px;align-items:center;">
+        ${
+          wilmaUrl
+            ? `<a class="wilma-link" href="${esc(wilmaUrl)}" target="_blank" rel="noopener noreferrer">${esc(
+                t(hass, "open_in_wilma")
+              )}</a>`
+            : ""
+        }
+        <button type="button" class="btn btn-icon" data-action="refresh" title="${esc(
+          t(hass, "refresh")
+        )}" aria-label="${esc(t(hass, "refresh"))}">${icon("mdi:refresh")}</button>
+      </div>
+    </div>`;
+
+    if (this._loadingMessage) {
+      return topBar + `<div class="loading">${esc(t(hass, "loading_message"))}</div>`;
+    }
+    if (this._messageError) {
+      return topBar + warning(this._messageError);
+    }
+    if (!msg) return topBar + empty(t(hass, "no_messages"));
+
+    const when = present(msg.timestamp) ? formatWilmaTimestamp(hass, msg.timestamp, now) : "";
+    const recipients = textList(msg.recipients).length
+      ? textList(msg.recipients).join(", ")
+      : present(msg.recipient)
+      ? String(msg.recipient)
+      : "";
+    const bodyText = present(msg.content_markdown) ? msg.content_markdown : "";
+    const replies = asList(msg.replies);
+    const repliesHtml = replies.length
+      ? `<div class="replies">
+          <div class="replies-heading">${esc(t(hass, "replies_label"))} (${replies.length})</div>
+          ${replies
+            .map((reply) => {
+              const replyWhen = present(reply.timestamp)
+                ? formatWilmaTimestamp(hass, reply.timestamp, now)
+                : "";
+              return `<div class="reply">
+                <div class="reply-head">
+                  <span class="reply-sender">${esc(reply.sender || "—")}</span>
+                  <span>${esc(replyWhen)}</span>
+                </div>
+                <div class="reader-body">${renderMessageText(reply.content_markdown || "")}</div>
+              </div>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
+    return `${topBar}
+      <h3 class="reader-title">${esc(msg.subject || "—")}</h3>
+      <div class="reader-meta">
+        <div>${esc(msg.sender || "—")}${when ? ` · ${esc(when)}` : ""}</div>
+        ${
+          recipients
+            ? `<div>${esc(t(hass, "recipients_label"))}: ${esc(recipients)}</div>`
+            : ""
+        }
+      </div>
+      <div class="reader-body">${renderMessageText(bodyText) || empty(t(hass, "no_messages"))}</div>
+      ${repliesHtml}`;
+  }
+
+  _renderList(hass, entityId, now) {
+    const hasExtraFilters = Boolean(this._sender.trim() || this._date);
+    const hasAnyFilter = Boolean(this._search.trim() || hasExtraFilters || this._onlyUnread);
+    const folderOptions = MESSAGE_FOLDERS.map(
+      (value) =>
+        `<option value="${esc(value)}"${value === this._folder ? " selected" : ""}>${esc(
+          t(hass, `folder_${value}`)
+        )}</option>`
+    ).join("");
+
+    const toolbar = `<div class="toolbar">
+      <input type="search" class="search" data-field="search" value="${esc(
+        this._search
+      )}" placeholder="${esc(t(hass, "search_messages"))}" aria-label="${esc(
+        t(hass, "search_messages")
+      )}" />
+      <select class="folder" data-field="folder" aria-label="${esc(t(hass, "folder"))}">${folderOptions}</select>
+      <button type="button" class="btn${this._onlyUnread ? " active" : ""}" data-action="toggle-unread">${esc(
+        t(hass, "only_unread")
+      )}</button>
+      <button type="button" class="btn${
+        this._showFilters || hasExtraFilters ? " active" : ""
+      }" data-action="toggle-filters">${icon("mdi:filter-variant")}<span>${esc(
+        t(hass, "filters")
+      )}</span></button>
+      <button type="button" class="btn btn-icon" data-action="refresh" title="${esc(
+        t(hass, "refresh")
+      )}" aria-label="${esc(t(hass, "refresh"))}">${icon("mdi:refresh")}</button>
+    </div>`;
+
+    const filtersRow =
+      this._showFilters || hasExtraFilters
+        ? `<div class="filters-row">
+            <input type="text" data-field="sender" value="${esc(this._sender)}" placeholder="${esc(
+              t(hass, "sender_filter")
+            )}" aria-label="${esc(t(hass, "sender_filter"))}" />
+            <input type="date" data-field="date" value="${esc(this._date)}" aria-label="${esc(
+              t(hass, "date_filter")
+            )}" />
+            ${
+              hasAnyFilter
+                ? `<button type="button" class="btn" data-action="clear-filters">${esc(
+                    t(hass, "clear_filters")
+                  )}</button>`
+                : ""
+            }
+          </div>`
+        : "";
+
+    const items = Array.isArray(this._messages) ? this._messages : this._fallbackMessages(entityId);
+    let content = "";
+    if (this._listError) content += warning(this._listError);
+    if (this._loadingList && !items.length) {
+      content += `<div class="loading">${esc(t(hass, "loading_messages"))}</div>`;
+    } else if (!items.length) {
+      content += empty(t(hass, "no_messages"));
+    } else {
+      const rows = items
+        .map((item) => {
+          const when = present(item.timestamp) ? formatWilmaTimestamp(hass, item.timestamp, now) : "";
+          const repliesPill =
+            Number(item.replies) > 0
+              ? `<span class="msg-pill">${esc(t(hass, "replies_label"))}: ${Number(item.replies)}</span>`
+              : "";
+          return `<li class="msg-item${item.unread ? " unread" : ""}">
+            <button type="button" class="msg-row" data-action="open" data-id="${esc(item.id)}">
+              <div class="msg-head">
+                <span class="msg-subject">${
+                  item.unread ? `<span class="unread-dot" aria-label="${esc(t(hass, "unread"))}"></span>` : ""
+                }<span>${esc(item.subject || "—")}</span></span>
+                <span class="msg-time">${esc(when)}</span>
+              </div>
+              <div class="msg-sub">
+                ${present(item.sender) ? `<span>${esc(item.sender)}</span>` : ""}
+                ${repliesPill}
+              </div>
+            </button>
+          </li>`;
+        })
+        .join("");
+      content += `<ul class="list">${rows}</ul>`;
+    }
+
+    const total = Array.isArray(this._messages) ? this._totalCount : items.length;
+    const footer =
+      items.length && (this._hasMore || total > items.length)
+        ? `<div class="footer">
+            <span>${esc(t(hass, "messages_count", { shown: items.length, total }))}</span>
+            ${
+              this._hasMore
+                ? `<button type="button" class="btn" data-action="load-more"${
+                    this._loadingList ? " disabled" : ""
+                  }>${esc(t(hass, "load_more"))}</button>`
+                : ""
+            }
+          </div>`
+        : "";
+
+    const unreadNote = items.some((item) => item.unread && !item.has_cached_content)
+      ? `<div class="note">${esc(t(hass, "mark_read_note"))}</div>`
+      : "";
+
+    return toolbar + filtersRow + content + footer + unreadNote;
+  }
+
+  renderCard(now) {
+    const hass = this._hass;
+    const entityId = this.resolve("entity", "latest_message");
+    const title = present(this._config.title)
+      ? this._config.title
+      : titleWithStudent(hass, t(hass, "messages"), entityId);
+
+    if (!entityId && !this._config.student) {
+      return card(warning(t(hass, "choose_entity")), title);
+    }
+    const problem = entityId ? entityProblem(hass, entityId) : null;
+    if (problem && !Array.isArray(this._messages)) {
+      return card(warning(problem), title);
+    }
+
+    const body = this._selectedId
+      ? this._renderReader(hass, now)
+      : this._renderList(hass, entityId, now);
+    return card(body, title);
+  }
+
+  cardSize() {
+    if (this._selectedId) return 6;
+    const count = Array.isArray(this._messages) ? this._messages.length : 5;
+    return 2 + Math.min(count || 1, 8);
+  }
+}
+
+/* ---------- Homework ---------- */
+
+function homeworkTasksFromAttrs(attrs) {
+  if (!attrs) return [];
+  const tasks = asList(attrs.tasks).filter((item) => item && typeof item === "object");
+  if (tasks.length) return tasks;
+  // Fallback when pointed at the legacy latest_homework sensor
+  const recent = asList(attrs.recent_homework).filter((item) => item && typeof item === "object");
+  if (recent.length) {
+    return recent.map((item, idx) => ({
+      id: `legacy-${idx}`,
+      due_date: null,
+      subject: item.subject || "",
+      task: item.text || "",
+      source: "homework",
+      source_date: item.date || null,
+      source_title: item.course || item.subject || "",
+      source_sender: null,
+      url: null,
+    }));
+  }
+  if (present(attrs.text)) {
+    return [
+      {
+        id: "legacy-0",
+        due_date: null,
+        subject: attrs.subject || "",
+        task: attrs.text,
+        source: "homework",
+        source_date: attrs.date || null,
+        source_title: attrs.course || attrs.subject || "",
+        source_sender: null,
+        url: null,
+      },
+    ];
+  }
+  return [];
+}
+
+class WilmaHomeworkCard extends WilmaCard {
+  static styles = `
+    .hw-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 10px; font-size: 0.82rem; color: var(--secondary-text-color);
+    }
+    .hw-badges { display: inline-flex; align-items: center; gap: 6px; }
+    .hw-ai {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 0.72rem; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+      color: var(--primary-color);
+    }
+    .hw-ai ha-icon { --mdc-icon-size: 13px; }
+    .hw-btn {
+      font: inherit; font-size: 0.78rem; color: var(--primary-text-color);
+      background: var(--secondary-background-color);
+      border: 1px solid var(--divider-color); border-radius: 6px;
+      padding: 3px 8px; cursor: pointer; display: inline-flex;
+      align-items: center; gap: 4px;
+    }
+    .hw-btn:hover { border-color: var(--primary-color); }
+    .hw-btn ha-icon { --mdc-icon-size: 15px; }
+    .hw-group + .hw-group { margin-top: 14px; }
+    .hw-day {
+      font-size: 0.8rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.03em; color: var(--secondary-text-color);
+      padding-bottom: 4px; border-bottom: 1px solid var(--divider-color);
+      margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .hw-day.today { color: var(--primary-color); }
+    .hw-task {
+      padding: 7px 0; display: flex; flex-direction: column; gap: 3px;
+    }
+    .hw-task + .hw-task { border-top: 1px dashed var(--divider-color); }
+    .hw-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+    .hw-subject {
+      font-size: 0.75rem; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+      background: var(--secondary-background-color);
+      border: 1px solid var(--divider-color); color: var(--primary-text-color);
+      flex: none;
+    }
+    .hw-text { font-size: 0.92rem; line-height: 1.4; overflow-wrap: anywhere; }
+    .hw-meta {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+      font-size: 0.78rem; color: var(--secondary-text-color);
+    }
+    .hw-source { display: inline-flex; align-items: center; gap: 4px; }
+    .hw-source ha-icon { --mdc-icon-size: 14px; }
+    .hw-link { color: var(--primary-color); text-decoration: none; }
+    .hw-link:hover { text-decoration: underline; }
+    .hw-past-toggle { margin-top: 12px; }
+    .hw-group.past { opacity: 0.72; }
+  `;
+
+  constructor() {
+    super();
+    this._showPast = false;
+    this._refreshing = false;
+    this._refreshError = null;
+    this._eventsBound = false;
+  }
+
+  static getStubConfig(hass) {
+    const found = firstStudentEntities(hass, ["homework_summary", "latest_homework"]);
+    const entity = found.homework_summary || found.latest_homework;
+    return entity ? { entity } : {};
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "entity", selector: { entity: { filter: { integration: DOMAIN, domain: "sensor" } } } },
+        { name: "show_past", selector: { boolean: {} } },
+        { name: "title", selector: { text: {} } },
+      ],
+      computeLabel: (item) =>
+        item.name === "show_past" ? t(undefined, "show_past_option") : t(undefined, item.name),
+    };
+  }
+
+  setConfig(config) {
+    this._showPast = Boolean(config?.show_past);
+    super.setConfig(config);
+  }
+
+  connectedCallback() {
+    this._bindEvents();
+    super.connectedCallback();
+  }
+
+  entityIds() {
+    const entity =
+      this.resolve("entity", "homework_summary") || this.resolve("entity", "latest_homework");
+    return entity ? [entity] : [];
+  }
+
+  _bindEvents() {
+    if (this._eventsBound || typeof this.shadowRoot?.addEventListener !== "function") return;
+    this._eventsBound = true;
+    this.shadowRoot.addEventListener("click", (event) => {
+      const target = event.target?.closest?.("[data-action]");
+      if (!target) return;
+      if (target.dataset.action === "toggle-past") {
+        this._showPast = !this._showPast;
+        this._update();
+      } else if (target.dataset.action === "refresh") {
+        this.refreshHomework();
+      }
+    });
+  }
+
+  async refreshHomework() {
+    if (!this._hass || typeof this._hass.callWS !== "function" || this._refreshing) return;
+    const entityId = this.entityIds()[0];
+    const data = entityId
+      ? { entity_id: entityId }
+      : this._config?.student
+      ? { device_id: this._config.student }
+      : {};
+    this._refreshing = true;
+    this._refreshError = null;
+    this._update();
+    try {
+      await callWilmaService(this._hass, "refresh_homework", data);
+    } catch (err) {
+      this._refreshError = err?.message || t(this._hass, "error");
+    } finally {
+      this._refreshing = false;
+      this._update();
+    }
+  }
+
+  _renderTask(hass, task, now) {
+    const isMessage = task.source === "message";
+    const sourceLabel = t(hass, isMessage ? "homework_source_message" : "homework_source_diary");
+    const sourceDetail = isMessage
+      ? [task.source_sender, task.source_title].filter(present).join(" · ")
+      : present(task.source_date)
+      ? relativeDay(hass, task.source_date, now)
+      : "";
+    const url = safeUrl(task.url);
+    return `<li class="hw-task">
+      <div class="hw-top">
+        ${present(task.subject) ? `<span class="hw-subject">${esc(task.subject)}</span>` : ""}
+        <span class="hw-text">${esc(task.task || "—")}</span>
+      </div>
+      <div class="hw-meta">
+        <span class="hw-source">${icon(
+          isMessage ? "mdi:email-outline" : "mdi:book-open-variant"
+        )}<span>${esc(sourceLabel)}${sourceDetail ? ` · ${esc(sourceDetail)}` : ""}</span></span>
+        ${
+          url
+            ? `<a class="hw-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(
+                t(hass, "open_in_wilma")
+              )}</a>`
+            : ""
+        }
+      </div>
+    </li>`;
+  }
+
+  _renderGroup(hass, label, tasks, now, { isToday = false, isPast = false } = {}) {
+    return `<div class="hw-group${isPast ? " past" : ""}">
+      <div class="hw-day${isToday ? " today" : ""}">
+        <span>${esc(label)}</span>
+        <span>${tasks.length}</span>
+      </div>
+      <ul class="list">${tasks.map((item) => this._renderTask(hass, item, now)).join("")}</ul>
+    </div>`;
+  }
+
+  renderCard(now) {
+    const hass = this._hass;
+    const entityId = this.entityIds()[0];
+    const title = present(this._config.title)
+      ? this._config.title
+      : titleWithStudent(hass, t(hass, "homework"), entityId);
+    const problem = entityProblem(hass, entityId);
+    if (problem) return card(warning(problem), title);
+
+    const attrs = attributes(hass, entityId) || {};
+    const allTasks = homeworkTasksFromAttrs(attrs);
+    const today = isoDateIn(hass, now);
+
+    const upcomingByDay = new Map();
+    const unscheduled = [];
+    const pastByDay = new Map();
+    for (const task of allTasks) {
+      const due = typeof task.due_date === "string" && /^\d{4}-\d{2}-\d{2}/.test(task.due_date)
+        ? task.due_date.slice(0, 10)
+        : null;
+      if (!due) {
+        unscheduled.push(task);
+      } else if (due >= today) {
+        if (!upcomingByDay.has(due)) upcomingByDay.set(due, []);
+        upcomingByDay.get(due).push(task);
+      } else {
+        if (!pastByDay.has(due)) pastByDay.set(due, []);
+        pastByDay.get(due).push(task);
+      }
+    }
+
+    const upcomingDays = [...upcomingByDay.keys()].sort();
+    const pastDays = [...pastByDay.keys()].sort().reverse();
+    const pastCount = pastDays.reduce((sum, day) => sum + pastByDay.get(day).length, 0);
+    const upcomingCount =
+      upcomingDays.reduce((sum, day) => sum + upcomingByDay.get(day).length, 0) +
+      unscheduled.length;
+
+    const topBar = `<div class="hw-bar">
+      <div class="hw-badges">
+        <span>${esc(t(hass, "homework_upcoming", { count: upcomingCount }))}</span>
+        ${
+          attrs.ai_enabled
+            ? `<span class="hw-ai">${icon("mdi:creation")}<span>${esc(
+                t(hass, "homework_ai_badge")
+              )}</span></span>`
+            : ""
+        }
+      </div>
+      ${
+        typeof hass?.callWS === "function"
+          ? `<button type="button" class="hw-btn" data-action="refresh"${
+              this._refreshing ? " disabled" : ""
+            }>${icon("mdi:refresh")}<span>${esc(t(hass, "refresh"))}</span></button>`
+          : ""
+      }
+    </div>`;
+
+    let body = topBar;
+    if (this._refreshError) body += warning(this._refreshError);
+
+    const groups = [];
+    for (const day of upcomingDays) {
+      groups.push(
+        this._renderGroup(hass, relativeDay(hass, day, now), upcomingByDay.get(day), now, {
+          isToday: day === today,
+        })
+      );
+    }
+    if (unscheduled.length) {
+      groups.push(this._renderGroup(hass, t(hass, "homework_no_due_date"), unscheduled, now));
+    }
+
+    if (groups.length) {
+      body += groups.join("");
+    } else {
+      body += empty(t(hass, "no_homework"));
+    }
+
+    if (pastCount > 0) {
+      body += `<div class="hw-past-toggle">
+        <button type="button" class="hw-btn" data-action="toggle-past">${esc(
+          this._showPast ? t(hass, "hide_past") : t(hass, "show_past", { count: pastCount })
+        )}</button>
+      </div>`;
+      if (this._showPast) {
+        body += pastDays
+          .map((day) =>
+            this._renderGroup(hass, relativeDay(hass, day, now), pastByDay.get(day), now, {
+              isPast: true,
+            })
+          )
+          .join("");
+      }
+    }
+
+    return card(body, title);
+  }
+
+  cardSize() {
+    const attrs = attributes(this._hass, this.entityIds()[0]);
+    const count = homeworkTasksFromAttrs(attrs).length;
+    return 2 + Math.min(count || 1, 8);
+  }
+}
+
 /* ---------- Dashboard strategy ---------- */
 
 const DASHBOARD_DOCS_URL = "https://github.com/frwickst/wilma_ha#dashboard";
@@ -1951,6 +3036,7 @@ const HIDEABLE = [
   "today",
   "week",
   "activity",
+  "messages",
   "marks",
   "exams",
   "bulletins",
@@ -2222,6 +3308,17 @@ function studentView(hass, student, hide, accounts) {
     ],
     [
       show(
+        "messages",
+        e.latest_message && {
+          type: "custom:wilma-messages-card",
+          entity: e.latest_message,
+          limit: 10,
+          title: t(hass, "messages"),
+        }
+      ),
+    ],
+    [
+      show(
         "marks",
         e.attendance_count && {
           type: "custom:wilma-marks-card",
@@ -2254,11 +3351,17 @@ function studentView(hass, student, hide, accounts) {
       ),
       show(
         "homework",
-        e.latest_homework && {
-          type: "markdown",
-          title: t(hass, "homework"),
-          content: homeworkMarkdown(hass, e.latest_homework),
-        }
+        e.homework_summary
+          ? {
+              type: "custom:wilma-homework-card",
+              entity: e.homework_summary,
+              title: t(hass, "homework"),
+            }
+          : e.latest_homework && {
+              type: "markdown",
+              title: t(hass, "homework"),
+              content: homeworkMarkdown(hass, e.latest_homework),
+            }
       ),
     ],
     [
@@ -2398,6 +3501,18 @@ const CARDS = [
     description: "Recent messages, attendance marks and bulletins, newest first, with who sent them.",
   },
   {
+    type: "wilma-messages-card",
+    element: WilmaMessagesCard,
+    name: "Wilma messages",
+    description: "Browse, filter and read a student's Wilma messages and replies.",
+  },
+  {
+    type: "wilma-homework-card",
+    element: WilmaHomeworkCard,
+    name: "Wilma homework",
+    description: "Daily homework grouped by due date from lesson diary and AI-extracted messages.",
+  },
+  {
     type: "wilma-marks-card",
     element: WilmaMarksCard,
     name: "Wilma attendance marks",
@@ -2444,7 +3559,9 @@ export {
   WilmaActivityCard,
   WilmaDashboardStrategy,
   WilmaExamsCard,
+  WilmaHomeworkCard,
   WilmaMarksCard,
+  WilmaMessagesCard,
   WilmaNextLessonCard,
   WilmaScheduleCard,
   WilmaTimetableCard,
