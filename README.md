@@ -64,10 +64,11 @@ card you can change:
 - **Update interval** (minutes, default 30)
 - **Recent threshold** (hours, default 24): how long new messages, bulletins and attendance
   marks keep the _recent_ binary sensors on and count as new bulletins
-- **AI Task entity for homework extraction** (optional): pick any Home Assistant `ai_task`
-  entity (Google Gemini, OpenAI, Anthropic, Ollama, etc.) to automatically scan Wilma messages
-  and lesson-diary homework, resolve relative due dates, and populate the **Homework summary**
-  sensor and **Wilma homework** card
+- **AI Task entity for homework extraction** (optional, off by default): leave empty to use
+  Wilma without any AI calls. Pick any Home Assistant `ai_task` entity (Google Gemini, OpenAI,
+  Anthropic, Ollama, etc.) to automatically scan teacher messages and lesson-diary homework,
+  resolve relative due dates, and populate the **Homework summary** sensor and **Wilma homework**
+  card (without AI, both still work using lesson-diary homework directly)
 - **Historical homework fetch** (dropdown, default **1 week (7 days)**): choose **None (new
   messages only)**, **3 days**, **1 week (7 days)**, **2 weeks (14 days)**, or **30 days** for
   the initial scan when enabling AI homework extraction; after that only newly arrived teacher
@@ -503,8 +504,11 @@ limit: 10
 ### Homework
 
 Daily homework grouped by due date (`Today`, `Tomorrow`, upcoming dates, and unscheduled),
-combining lesson-diary homework with tasks extracted from Wilma messages when an AI Task entity
-is configured.
+combining lesson-diary homework with tasks extracted from teacher messages when an AI Task
+entity is configured (without AI, it displays lesson-diary homework directly). Message-sourced
+tasks show when the message was sent, who sent it, and a link to open it in Wilma. Each task
+can be checked off and hidden directly from the card (persisted in Home Assistant, with a
+collapsible **Completed** toggle to restore checked-off items).
 
 ```yaml
 type: custom:wilma-homework-card
@@ -577,12 +581,14 @@ What you get:
   - **Recent activity**: messages, attendance marks and bulletins in one list, newest
     first, each with who sent or entered it; below it, tiles with the number of unread
     messages and new bulletins.
+  - **Messages**: the **Wilma messages** card to search, filter (by folder, sender, day, and
+    unread status) and read full messages and replies inline.
   - **Attendance marks**: this school year's marks per type with their colours and counts,
     and the three latest marks.
   - **Exams**: upcoming exams with dates, info and teachers, and a tile with the latest
     exam grade.
   - **Bulletin and homework**: the latest bulletin in full (title, date, author, text and a
-    link to Wilma) and the five latest homework entries.
+    link to Wilma) and the **Wilma homework** card grouped by due date with check-offs.
   - **Calendar**: the schedule and exam calendars as a week list.
   - **Wilma account**: the time of the last update and the problem sensor, at the bottom.
   - Badges at the top for unread messages and new bulletins (only while there are any) and
@@ -609,7 +615,7 @@ strategy:
 | Option | Default | Description |
 | --- | --- | --- |
 | `students` | all students, by name | First names or device IDs of the students to show, in the order of their tabs. The device ID is the last part of the address when you open the student's _Wilma {first name}_ device under **Settings → Devices & services** |
-| `hide` | nothing | Any of `overview`, `badges`, `today`, `week`, `activity`, `marks`, `exams`, `bulletins`, `homework`, `calendar`, `account` |
+| `hide` | nothing | Any of `overview`, `badges`, `today`, `week`, `activity`, `messages`, `marks`, `exams`, `bulletins`, `homework`, `calendar`, `account` |
 
 To change the options later, choose **⋮ → Edit dashboard**: for a generated dashboard Home
 Assistant opens a dialog whose menu has the code editor for the configuration above, and
