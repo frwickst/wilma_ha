@@ -361,6 +361,62 @@ async def test_ai_homework_deduplication_merges_and_preserves_url_and_done(
     assert tasks[0]["url"].endswith("/!12345/messages/55")
 
 
+async def test_ai_homework_zero_lookback_skips_historical_and_processes_new(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_client: MagicMock,
+) -> None:
+    tomorrow = iso_day(1)
+    messages = [make_message(40, "Old homework", days_ago=2)]
+    mock_client.get_messages = AsyncMock(return_value=messages)
+
+    async def fake_ai(data: dict[str, Any]) -> dict[str, Any]:
+        if "merges_json" in (data.get("structure") or {}):
+            return {"data": {"merges_json": "[]"}}
+        return {
+            "data": {
+                "tasks_json": json.dumps(
+                    [
+                        {
+                            "source_id": "41",
+                            "due_date": tomorrow,
+                            "subject": "Matematik",
+                            "task": "New task only",
+                        }
+                    ]
+                )
+            }
+        }
+
+    ai_calls = _register_fake_ai_task(hass, fake_ai)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Wilma (testuser)",
+        data=dict(mock_config_entry.data),
+        options={
+            CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task",
+            CONF_HOMEWORK_AI_LOOKBACK_DAYS: 0,
+        },
+        unique_id=mock_config_entry.unique_id,
+        entry_id=mock_config_entry.entry_id,
+    )
+    await _setup(hass, entry)
+
+    # Historical messages and homework were skipped (0 AI calls on bootstrap)
+    assert len(ai_calls) == 0
+
+    # A brand-new message arriving afterwards IS analyzed
+    messages.insert(0, make_message(41, "Fresh homework", days_ago=0))
+    await entry.runtime_data.async_refresh()
+    assert len(ai_calls) == 1
+    assert '"source_id": "41"' in ai_calls[0]["instructions"]
+    assert '"source_id": "40"' not in ai_calls[0]["instructions"]
+
+    entities = er.async_get(hass)
+    entity_id = entities.async_get_entity_id("sensor", DOMAIN, "test_345_homework_summary")
+    assert hass.states.get(entity_id).state == "1"
+
+
 async def test_ai_homework_failure_records_partial_error_without_breaking_update(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,

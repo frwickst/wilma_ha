@@ -28,13 +28,13 @@
           "scan_interval_minutes": "Uppdateringsintervall (minuter)",
           "recent_threshold_hours": "Gräns för nytt (timmar)",
           "homework_ai_task_entity": "AI Task-entitet för läxextrahering (valfritt)",
-          "homework_ai_lookback_days": "Inledande AI-återblick (dagar)"
+          "homework_ai_lookback_days": "Historisk läxhämtning"
         },
         "data_description": {
           "scan_interval_minutes": "Hur ofta data hämtas från Wilma.",
           "recent_threshold_hours": "Hur länge nya meddelanden, anslag och lektionsanteckningar räknas som nya.",
           "homework_ai_task_entity": "Välj valfri AI Task-entitet i Home Assistant (t.ex. Google Gemini, OpenAI, Ollama) för att extrahera läxor ur meddelanden och tolka datum. Lämna tomt för att inaktivera.",
-          "homework_ai_lookback_days": "Hur många dagar bakåt meddelanden och läxor skannas när AI-läxspårningen aktiveras."
+          "homework_ai_lookback_days": "Hur långt bakåt befintliga lärarmeddelanden och läxor hämtas vid aktivering. Välj Ingen för att bara analysera nya meddelanden framöver."
         }
       }
     }
@@ -113,6 +113,17 @@
       },
       "exams": {
         "name": "Prov"
+      }
+    }
+  },
+  "selector": {
+    "homework_ai_lookback_days": {
+      "options": {
+        "0": "Ingen (endast nya meddelanden)",
+        "3": "3 dagar",
+        "7": "1 vecka (7 dagar)",
+        "14": "2 veckor (14 dagar)",
+        "30": "30 dagar"
       }
     }
   },

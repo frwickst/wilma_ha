@@ -68,11 +68,12 @@ card you can change:
   entity (Google Gemini, OpenAI, Anthropic, Ollama, etc.) to automatically scan Wilma messages
   and lesson-diary homework, resolve relative due dates, and populate the **Homework summary**
   sensor and **Wilma homework** card
-- **Initial AI homework lookback** (days, default 7): how far back to scan teacher messages and
-  lesson-diary homework when enabling AI homework extraction; after that only newly arrived
-  teacher messages and homework are analyzed, and an automatic deduplication pass merges
-  duplicate upcoming and past-week tasks (such as an event announced in both a message and the
-  lesson diary)
+- **Historical homework fetch** (dropdown, default **1 week (7 days)**): choose **None (new
+  messages only)**, **3 days**, **1 week (7 days)**, **2 weeks (14 days)**, or **30 days** for
+  the initial scan when enabling AI homework extraction; after that only newly arrived teacher
+  messages and homework are analyzed, and an automatic deduplication pass merges duplicate
+  upcoming and past-week tasks (such as an event announced in both a message and the lesson
+  diary)
 
 ## Usage
 

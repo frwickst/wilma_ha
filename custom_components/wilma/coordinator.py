@@ -1370,6 +1370,27 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                 self._partial_failure("messages for AI homework", student, err)
                 listed = []
 
+            if lookback_days <= 0:
+                # Historical fetch disabled: record existing messages/homework as seen
+                # without fetching old message bodies, so only new items are analyzed.
+                existing_msg_ids = {m.id for m in listed} | {
+                    int(m["id"]) for m in state.messages if "id" in m
+                }
+                existing_hw_keys = (
+                    {entry.key for entry in state.overview.homework}
+                    if state.overview and state.overview.homework
+                    else set()
+                )
+                return (
+                    student,
+                    state,
+                    [],
+                    existing_msg_ids,
+                    existing_hw_keys,
+                    set(),
+                    today,
+                )
+
             recent_all = [
                 m
                 for m in listed
@@ -1496,8 +1517,9 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             state.ai_processed_message_ids = (
                 set(state.ai_processed_message_ids or ()) | new_msg_ids
             )
-            if state.ai_processed_homework_keys is None:
-                state.ai_processed_homework_keys = set()
+            state.ai_processed_homework_keys = (
+                set(state.ai_processed_homework_keys or ()) | new_hw_keys
+            )
             state.ai_homework_tasks = merge_and_prune_tasks(
                 state.ai_homework_tasks, [], cleared_source_ids, today
             )
@@ -1618,6 +1640,9 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             else:
                 p_state.ai_processed_message_ids = (
                     set(p_state.ai_processed_message_ids or ()) | msg_ids
+                )
+                p_state.ai_processed_homework_keys = (
+                    set(p_state.ai_processed_homework_keys or ()) | hw_keys
                 )
                 p_state.ai_homework_tasks = merge_and_prune_tasks(
                     p_state.ai_homework_tasks, [], cleared_ids, p_today

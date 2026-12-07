@@ -119,7 +119,7 @@ async def test_options_flow(
         CONF_HOMEWORK_AI_LOOKBACK_DAYS: DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
     }
 
-    # Configuring any Home Assistant AI Task entity and custom lookback
+    # Configuring any Home Assistant AI Task entity and historical lookback dropdown
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
@@ -127,7 +127,7 @@ async def test_options_flow(
             CONF_SCAN_INTERVAL_MINUTES: 15,
             CONF_RECENT_THRESHOLD_HOURS: 12,
             CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task",
-            CONF_HOMEWORK_AI_LOOKBACK_DAYS: 21,
+            CONF_HOMEWORK_AI_LOOKBACK_DAYS: "14",
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -135,8 +135,22 @@ async def test_options_flow(
         CONF_SCAN_INTERVAL_MINUTES: 15,
         CONF_RECENT_THRESHOLD_HOURS: 12,
         CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task",
-        CONF_HOMEWORK_AI_LOOKBACK_DAYS: 21,
+        CONF_HOMEWORK_AI_LOOKBACK_DAYS: 14,
     }
+
+    # Setting historical fetch to "0" (new messages only)
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_SCAN_INTERVAL_MINUTES: 15,
+            CONF_RECENT_THRESHOLD_HOURS: 12,
+            CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task",
+            CONF_HOMEWORK_AI_LOOKBACK_DAYS: "0",
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_HOMEWORK_AI_LOOKBACK_DAYS] == 0
 
 
 async def test_options_flow_rejects_out_of_range(

@@ -105,6 +105,9 @@ class WilmaConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
+HOMEWORK_LOOKBACK_OPTIONS = ("0", "3", "7", "14", "30")
+
+
 class WilmaOptionsFlow(OptionsFlow):
     """Polling interval, recent threshold, and optional AI homework tracker."""
 
@@ -117,6 +120,10 @@ class WilmaOptionsFlow(OptionsFlow):
             ai_entity = cleaned.get(CONF_HOMEWORK_AI_TASK_ENTITY)
             if not ai_entity:
                 cleaned.pop(CONF_HOMEWORK_AI_TASK_ENTITY, None)
+            if CONF_HOMEWORK_AI_LOOKBACK_DAYS in cleaned:
+                cleaned[CONF_HOMEWORK_AI_LOOKBACK_DAYS] = int(
+                    cleaned[CONF_HOMEWORK_AI_LOOKBACK_DAYS]
+                )
             return self.async_create_entry(data=cleaned)
 
         options = self.config_entry.options
@@ -126,6 +133,12 @@ class WilmaOptionsFlow(OptionsFlow):
             if ai_default
             else probatio.Optional(CONF_HOMEWORK_AI_TASK_ENTITY)
         )
+        current_lookback = str(
+            options.get(CONF_HOMEWORK_AI_LOOKBACK_DAYS, DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS)
+        )
+        lookback_options = list(HOMEWORK_LOOKBACK_OPTIONS)
+        if current_lookback not in lookback_options:
+            lookback_options.append(current_lookback)
         schema = probatio.Schema(
             {
                 probatio.Required(
@@ -145,11 +158,14 @@ class WilmaOptionsFlow(OptionsFlow):
                 ),
                 probatio.Required(
                     CONF_HOMEWORK_AI_LOOKBACK_DAYS,
-                    default=options.get(
-                        CONF_HOMEWORK_AI_LOOKBACK_DAYS,
-                        DEFAULT_HOMEWORK_AI_LOOKBACK_DAYS,
-                    ),
-                ): probatio.All(probatio.Coerce(int), probatio.Range(min=1, max=60)),
+                    default=current_lookback,
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=lookback_options,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                        translation_key=CONF_HOMEWORK_AI_LOOKBACK_DAYS,
+                    )
+                ),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

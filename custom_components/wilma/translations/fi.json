@@ -28,13 +28,13 @@
           "scan_interval_minutes": "Päivitysväli (minuuttia)",
           "recent_threshold_hours": "Tuoreuden raja (tuntia)",
           "homework_ai_task_entity": "AI Task -entiteetti kotitehtävien tunnistukseen (valinnainen)",
-          "homework_ai_lookback_days": "Ensimmäisen AI-haun aikaväli (päivää)"
+          "homework_ai_lookback_days": "Historiallisten viestien haku"
         },
         "data_description": {
           "scan_interval_minutes": "Kuinka usein tiedot haetaan Wilmasta.",
           "recent_threshold_hours": "Kuinka kauan uudet viestit, tiedotteet ja tuntimerkinnät lasketaan tuoreiksi.",
           "homework_ai_task_entity": "Valitse mikä tahansa Home Assistantin AI Task -entiteetti (esim. Google Gemini, OpenAI, Ollama) poimimaan kotitehtävät viesteistä ja selvittämään määräpäivät. Jätä tyhjäksi poistaaksesi käytöstä.",
-          "homework_ai_lookback_days": "Kuinka monelta päivältä taaksepäin viestit ja kotitehtävät käydään läpi käyttöönotossa."
+          "homework_ai_lookback_days": "Kuinka kaukaa taaksepäin aiemmat opettajien viestit ja kotitehtävät haetaan käyttöönotossa. Valitse Ei mitään analysoidaksesi vain uudet viestit."
         }
       }
     }
@@ -113,6 +113,17 @@
       },
       "exams": {
         "name": "Kokeet"
+      }
+    }
+  },
+  "selector": {
+    "homework_ai_lookback_days": {
+      "options": {
+        "0": "Ei mitään (vain uudet viestit)",
+        "3": "3 päivää",
+        "7": "1 viikko (7 päivää)",
+        "14": "2 viikkoa (14 päivää)",
+        "30": "30 päivää"
       }
     }
   },

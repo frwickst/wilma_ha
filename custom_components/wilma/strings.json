@@ -28,13 +28,13 @@
           "scan_interval_minutes": "Update interval (minutes)",
           "recent_threshold_hours": "Recent threshold (hours)",
           "homework_ai_task_entity": "AI Task entity for homework extraction (optional)",
-          "homework_ai_lookback_days": "Initial AI homework lookback (days)"
+          "homework_ai_lookback_days": "Historical homework fetch"
         },
         "data_description": {
           "scan_interval_minutes": "How often to fetch data from Wilma.",
           "recent_threshold_hours": "How long new messages, bulletins and lesson marks count as recent.",
           "homework_ai_task_entity": "Pick any Home Assistant AI Task entity (e.g. Google Gemini, OpenAI, Ollama) to extract homework from messages and resolve due dates. Leave empty to disable.",
-          "homework_ai_lookback_days": "How many days of past messages and lesson-diary homework to scan when enabling AI homework tracking."
+          "homework_ai_lookback_days": "How far back to fetch existing teacher messages and lesson-diary homework when enabling AI homework tracking. Choose None to only analyze new messages going forward."
         }
       }
     }
@@ -113,6 +113,17 @@
       },
       "exams": {
         "name": "Exams"
+      }
+    }
+  },
+  "selector": {
+    "homework_ai_lookback_days": {
+      "options": {
+        "0": "None (new messages only)",
+        "3": "3 days",
+        "7": "1 week (7 days)",
+        "14": "2 weeks (14 days)",
+        "30": "30 days"
       }
     }
   },
