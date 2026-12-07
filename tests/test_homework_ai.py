@@ -15,15 +15,17 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from wilhelmina import Message
 
 from custom_components.wilma.const import (
     CONF_HOMEWORK_AI_LOOKBACK_DAYS,
     CONF_HOMEWORK_AI_TASK_ENTITY,
     DOMAIN,
     SERVICE_REFRESH_HOMEWORK,
+    SERVICE_SET_HOMEWORK_STATUS,
 )
 
-from .conftest import iso_day, make_message, make_overview
+from .conftest import iso_day, make_message, make_overview, wilma_time
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -207,6 +209,77 @@ async def test_ai_homework_bootstrap_incremental_and_persistence(
     assert result["ai_enabled"] is True
     assert result["upcoming_count"] == 4
     assert "Lär dig orden" in result["summary_markdown"]
+
+    # Checking off a task hides it from counts/summary and persists across reload
+    status_res = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_HOMEWORK_STATUS,
+        {"task_id": "message:20:0", "done": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert status_res["done"] is True
+    assert status_res["upcoming_count"] == 3
+    assert "Öva på julsången" not in status_res["summary_markdown"]
+    assert hass.states.get(entity_id).state == "3"
+
+    assert await hass.config_entries.async_reload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "3"
+    done_flags = {
+        t["id"]: t["done"] for t in hass.states.get(entity_id).attributes["tasks"]
+    }
+    assert done_flags["message:20:0"] is True
+
+    # Restoring the task brings it back
+    restored = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_HOMEWORK_STATUS,
+        {"task_id": "message:20:0", "done": False},
+        blocking=True,
+        return_response=True,
+    )
+    assert restored["done"] is False
+    assert restored["upcoming_count"] == 4
+
+
+async def test_ai_homework_skips_guardian_messages(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_client: MagicMock,
+) -> None:
+    parent_msg = Message.from_dict(
+        {
+            "Id": 77,
+            "Subject": "Parent note",
+            "TimeStamp": wilma_time(1),
+            "Folder": "inbox",
+            "SenderId": 99,
+            "SenderType": 4,
+            "Sender": "Parent Name (Anna Student, 3B)",
+            "SenderGuardianName": "Parent Name",
+        }
+    )
+    teacher_msg = make_message(78, "Teacher homework", days_ago=1)
+    mock_client.get_messages = AsyncMock(return_value=[parent_msg, teacher_msg])
+
+    async def fake_ai(data: dict[str, Any]) -> dict[str, Any]:
+        return {"data": {"tasks_json": "[]"}}
+
+    ai_calls = _register_fake_ai_task(hass, fake_ai)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Wilma (testuser)",
+        data=dict(mock_config_entry.data),
+        options={CONF_HOMEWORK_AI_TASK_ENTITY: "ai_task.google_ai_task"},
+        unique_id=mock_config_entry.unique_id,
+        entry_id=mock_config_entry.entry_id,
+    )
+    await _setup(hass, entry)
+
+    assert len(ai_calls) == 1
+    assert '"source_id": "78"' in ai_calls[0]["instructions"]
+    assert '"source_id": "77"' not in ai_calls[0]["instructions"]
 
 
 async def test_ai_homework_failure_records_partial_error_without_breaking_update(

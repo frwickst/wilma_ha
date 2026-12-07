@@ -226,6 +226,32 @@
           "description": "Analysera valfritt om meddelanden och läxor från de senaste N dagarna."
         }
       }
+    },
+    "set_homework_status": {
+      "name": "Ange läxuppgiftens status",
+      "description": "Markera en läxuppgift som klar/dold så att den inte längre visas i aktiva listor, eller ange done som false för att återställa den.",
+      "fields": {
+        "entity_id": {
+          "name": "Elevens entitet",
+          "description": "Valfri Wilma-entitet som tillhör eleven (valfritt om endast en elev är konfigurerad)."
+        },
+        "device_id": {
+          "name": "Elevens enhet",
+          "description": "Elevens Wilma-enhet (valfritt om endast en elev är konfigurerad)."
+        },
+        "student": {
+          "name": "Elev",
+          "description": "Elevens namn, förnamn eller Wilma-användar-ID (valfritt om endast en elev är konfigurerad)."
+        },
+        "task_id": {
+          "name": "Uppgifts-ID",
+          "description": "ID för läxuppgiften."
+        },
+        "done": {
+          "name": "Klar / dold",
+          "description": "True klarmarkerar och döljer uppgiften, false återställer den."
+        }
+      }
     }
   }
 }

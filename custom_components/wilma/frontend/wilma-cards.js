@@ -145,6 +145,11 @@ const STRINGS = {
     show_past: "Show earlier ({count})",
     hide_past: "Hide earlier",
     show_past_option: "Show earlier tasks",
+    show_done: "Completed ({count})",
+    hide_done: "Hide completed",
+    mark_done: "Mark as done",
+    mark_undone: "Restore task",
+    homework_completed: "Completed",
   },
   fi: {
     schedule: "Lukujärjestys",
@@ -238,6 +243,11 @@ const STRINGS = {
     show_past: "Näytä aiemmat ({count})",
     hide_past: "Piilota aiemmat",
     show_past_option: "Näytä aiemmat tehtävät",
+    show_done: "Valmiit ({count})",
+    hide_done: "Piilota valmiit",
+    mark_done: "Merkitse tehdyksi",
+    mark_undone: "Palauta tehtävä",
+    homework_completed: "Valmiit",
   },
   sv: {
     schedule: "Schema",
@@ -331,6 +341,11 @@ const STRINGS = {
     show_past: "Visa tidigare ({count})",
     hide_past: "Dölj tidigare",
     show_past_option: "Visa tidigare uppgifter",
+    show_done: "Klarmarkerade ({count})",
+    hide_done: "Dölj klarmarkerade",
+    mark_done: "Markera som klar",
+    mark_undone: "Återställ uppgift",
+    homework_completed: "Klarmarkerade",
   },
 };
 
@@ -2779,8 +2794,19 @@ class WilmaHomeworkCard extends WilmaCard {
     }
     .hw-day.today { color: var(--primary-color); }
     .hw-task {
-      padding: 7px 0; display: flex; flex-direction: column; gap: 3px;
+      padding: 7px 0; display: grid; grid-template-columns: auto 1fr; gap: 8px;
+      align-items: start;
     }
+    .hw-task-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .hw-check {
+      background: none; border: 0; padding: 2px; margin: 0; cursor: pointer;
+      color: var(--secondary-text-color); display: inline-flex; align-items: center;
+      border-radius: 50%;
+    }
+    .hw-check:hover { color: var(--primary-color); }
+    .hw-check.checked { color: var(--primary-color); }
+    .hw-check ha-icon { --mdc-icon-size: 20px; }
+    .hw-task.done .hw-text { text-decoration: line-through; opacity: 0.7; }
     .hw-task + .hw-task { border-top: 1px dashed var(--divider-color); }
     .hw-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
     .hw-subject {
@@ -2798,13 +2824,15 @@ class WilmaHomeworkCard extends WilmaCard {
     .hw-source ha-icon { --mdc-icon-size: 14px; }
     .hw-link { color: var(--primary-color); text-decoration: none; }
     .hw-link:hover { text-decoration: underline; }
-    .hw-past-toggle { margin-top: 12px; }
-    .hw-group.past { opacity: 0.72; }
+    .hw-toggles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .hw-group.past, .hw-group.done-group { opacity: 0.72; }
   `;
 
   constructor() {
     super();
     this._showPast = false;
+    this._showDone = false;
+    this._pendingDone = new Map();
     this._refreshing = false;
     this._refreshError = null;
     this._eventsBound = false;
@@ -2850,28 +2878,55 @@ class WilmaHomeworkCard extends WilmaCard {
     this.shadowRoot.addEventListener("click", (event) => {
       const target = event.target?.closest?.("[data-action]");
       if (!target) return;
-      if (target.dataset.action === "toggle-past") {
+      const action = target.dataset.action;
+      if (action === "toggle-past") {
         this._showPast = !this._showPast;
         this._update();
-      } else if (target.dataset.action === "refresh") {
+      } else if (action === "toggle-done-list") {
+        this._showDone = !this._showDone;
+        this._update();
+      } else if (action === "toggle-task") {
+        const taskId = target.dataset.taskId;
+        const nextDone = target.dataset.done !== "true";
+        if (taskId) this.setTaskDone(taskId, nextDone);
+      } else if (action === "refresh") {
         this.refreshHomework();
       }
     });
   }
 
+  _targetParams() {
+    const entityId = this.entityIds()[0];
+    if (entityId) return { entity_id: entityId };
+    if (this._config?.student) return { device_id: this._config.student };
+    return {};
+  }
+
+  async setTaskDone(taskId, done) {
+    this._pendingDone.set(taskId, done);
+    this._refreshError = null;
+    this._update();
+    if (!this._hass || typeof this._hass.callWS !== "function") return;
+    try {
+      await callWilmaService(this._hass, "set_homework_status", {
+        ...this._targetParams(),
+        task_id: taskId,
+        done,
+      });
+    } catch (err) {
+      this._pendingDone.delete(taskId);
+      this._refreshError = err?.message || t(this._hass, "error");
+      this._update();
+    }
+  }
+
   async refreshHomework() {
     if (!this._hass || typeof this._hass.callWS !== "function" || this._refreshing) return;
-    const entityId = this.entityIds()[0];
-    const data = entityId
-      ? { entity_id: entityId }
-      : this._config?.student
-      ? { device_id: this._config.student }
-      : {};
     this._refreshing = true;
     this._refreshError = null;
     this._update();
     try {
-      await callWilmaService(this._hass, "refresh_homework", data);
+      await callWilmaService(this._hass, "refresh_homework", this._targetParams());
     } catch (err) {
       this._refreshError = err?.message || t(this._hass, "error");
     } finally {
@@ -2880,37 +2935,58 @@ class WilmaHomeworkCard extends WilmaCard {
     }
   }
 
+  _isTaskDone(task) {
+    const id = String(task.id ?? "");
+    if (id && this._pendingDone.has(id)) {
+      const pending = this._pendingDone.get(id);
+      if (Boolean(task.done) === pending) this._pendingDone.delete(id);
+      return pending;
+    }
+    return Boolean(task.done);
+  }
+
   _renderTask(hass, task, now) {
     const isMessage = task.source === "message";
+    const isDone = this._isTaskDone(task);
     const sourceLabel = t(hass, isMessage ? "homework_source_message" : "homework_source_diary");
+    const sentWhen = present(task.source_date) ? relativeDay(hass, task.source_date, now) : "";
     const sourceDetail = isMessage
-      ? [task.source_sender, task.source_title].filter(present).join(" · ")
-      : present(task.source_date)
-      ? relativeDay(hass, task.source_date, now)
-      : "";
+      ? [sentWhen, task.source_sender, task.source_title].filter(present).join(" · ")
+      : sentWhen;
     const url = safeUrl(task.url);
-    return `<li class="hw-task">
-      <div class="hw-top">
-        ${present(task.subject) ? `<span class="hw-subject">${esc(task.subject)}</span>` : ""}
-        <span class="hw-text">${esc(task.task || "—")}</span>
-      </div>
-      <div class="hw-meta">
-        <span class="hw-source">${icon(
-          isMessage ? "mdi:email-outline" : "mdi:book-open-variant"
-        )}<span>${esc(sourceLabel)}${sourceDetail ? ` · ${esc(sourceDetail)}` : ""}</span></span>
-        ${
-          url
-            ? `<a class="hw-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(
-                t(hass, "open_in_wilma")
-              )}</a>`
-            : ""
-        }
+    const checkLabel = t(hass, isDone ? "mark_undone" : "mark_done");
+    const checkBtn = present(task.id)
+      ? `<button type="button" class="hw-check${isDone ? " checked" : ""}" data-action="toggle-task" data-task-id="${esc(
+          task.id
+        )}" data-done="${isDone ? "true" : "false"}" title="${esc(checkLabel)}" aria-label="${esc(
+          checkLabel
+        )}">${icon(isDone ? "mdi:check-circle" : "mdi:checkbox-blank-circle-outline")}</button>`
+      : `<span></span>`;
+    return `<li class="hw-task${isDone ? " done" : ""}">
+      ${checkBtn}
+      <div class="hw-task-body">
+        <div class="hw-top">
+          ${present(task.subject) ? `<span class="hw-subject">${esc(task.subject)}</span>` : ""}
+          <span class="hw-text">${esc(task.task || "—")}</span>
+        </div>
+        <div class="hw-meta">
+          <span class="hw-source">${icon(
+            isMessage ? "mdi:email-outline" : "mdi:book-open-variant"
+          )}<span>${esc(sourceLabel)}${sourceDetail ? ` · ${esc(sourceDetail)}` : ""}</span></span>
+          ${
+            url
+              ? `<a class="hw-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(
+                  t(hass, "open_in_wilma")
+                )}</a>`
+              : ""
+          }
+        </div>
       </div>
     </li>`;
   }
 
-  _renderGroup(hass, label, tasks, now, { isToday = false, isPast = false } = {}) {
-    return `<div class="hw-group${isPast ? " past" : ""}">
+  _renderGroup(hass, label, tasks, now, { isToday = false, isPast = false, isDone = false } = {}) {
+    return `<div class="hw-group${isPast ? " past" : ""}${isDone ? " done-group" : ""}">
       <div class="hw-day${isToday ? " today" : ""}">
         <span>${esc(label)}</span>
         <span>${tasks.length}</span>
@@ -2935,10 +3011,16 @@ class WilmaHomeworkCard extends WilmaCard {
     const upcomingByDay = new Map();
     const unscheduled = [];
     const pastByDay = new Map();
+    const completed = [];
     for (const task of allTasks) {
-      const due = typeof task.due_date === "string" && /^\d{4}-\d{2}-\d{2}/.test(task.due_date)
-        ? task.due_date.slice(0, 10)
-        : null;
+      if (this._isTaskDone(task)) {
+        completed.push(task);
+        continue;
+      }
+      const due =
+        typeof task.due_date === "string" && /^\d{4}-\d{2}-\d{2}/.test(task.due_date)
+          ? task.due_date.slice(0, 10)
+          : null;
       if (!due) {
         unscheduled.push(task);
       } else if (due >= today) {
@@ -2998,13 +3080,26 @@ class WilmaHomeworkCard extends WilmaCard {
       body += empty(t(hass, "no_homework"));
     }
 
-    if (pastCount > 0) {
-      body += `<div class="hw-past-toggle">
-        <button type="button" class="hw-btn" data-action="toggle-past">${esc(
-          this._showPast ? t(hass, "hide_past") : t(hass, "show_past", { count: pastCount })
-        )}</button>
+    if (pastCount > 0 || completed.length > 0) {
+      body += `<div class="hw-toggles">
+        ${
+          pastCount > 0
+            ? `<button type="button" class="hw-btn" data-action="toggle-past">${esc(
+                this._showPast ? t(hass, "hide_past") : t(hass, "show_past", { count: pastCount })
+              )}</button>`
+            : ""
+        }
+        ${
+          completed.length > 0
+            ? `<button type="button" class="hw-btn" data-action="toggle-done-list">${esc(
+                this._showDone
+                  ? t(hass, "hide_done")
+                  : t(hass, "show_done", { count: completed.length })
+              )}</button>`
+            : ""
+        }
       </div>`;
-      if (this._showPast) {
+      if (this._showPast && pastCount > 0) {
         body += pastDays
           .map((day) =>
             this._renderGroup(hass, relativeDay(hass, day, now), pastByDay.get(day), now, {
@@ -3012,6 +3107,11 @@ class WilmaHomeworkCard extends WilmaCard {
             })
           )
           .join("");
+      }
+      if (this._showDone && completed.length > 0) {
+        body += this._renderGroup(hass, t(hass, "homework_completed"), completed, now, {
+          isDone: true,
+        });
       }
     }
 

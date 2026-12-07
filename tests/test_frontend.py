@@ -353,6 +353,11 @@ await msgCard.openMessage(10);
 result.html.messages_reader = msgCard.shadowRoot.innerHTML;
 msgCard.closeMessage();
 result.html.messages_back = msgCard.shadowRoot.innerHTML;
+const hwCard = new (customElements.get("wilma-homework-card"))();
+hwCard.setConfig({ entity: "sensor.wilma_anna_homework_summary" });
+hwCard.hass = wsHass;
+await hwCard.setTaskDone("message:7:0", true);
+result.html.homework_checked = hwCard.shadowRoot.innerHTML;
 result.wsServices = wsCalls.map((c) => c.service);
 
 let rejected = 0;
@@ -514,11 +519,17 @@ async def test_cards_render(tmp_path: Path) -> None:
     assert ">AI<" in hw
     assert "Sidan 20" in hw
     assert "Öva på sången" in hw
+    assert "Today · Teacher Seven · Julfest" in hw
+    assert 'data-action="toggle-task"' in hw
     assert "Open in Wilma" in hw
     assert "<img" not in hw
     assert "Old completed reading" not in hw
     assert "Show earlier (1)" in hw
     assert "Old completed reading" in html["homework_past"]
+    checked = html["homework_checked"]
+    assert "1 upcoming" in checked
+    assert "Completed (1)" in checked
+    assert "set_homework_status" in result["wsServices"]
 
 
 @pytest.mark.parametrize("language", ["fi", "sv"])

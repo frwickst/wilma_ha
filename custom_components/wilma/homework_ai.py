@@ -20,6 +20,7 @@ from .const import (
 AI_TASK_DOMAIN = "ai_task"
 AI_TASK_SERVICE_GENERATE_DATA = "generate_data"
 MAX_PROMPT_ITEM_CHARS = 1500
+MAX_AI_ITEMS_PER_CALL = 8
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
@@ -80,10 +81,10 @@ def _build_prompt(
         "from Wilma school messages and lesson-diary homework entries.\n"
         f"Today is {today.isoformat()} ({weekday}, ISO week {iso_week} of {iso_year}).\n\n"
         "Rules:\n"
-        "1. Extract every homework assignment, reading task, exam study reminder, "
-        "song/vocabulary practice, form to sign, or item the student needs to bring or prepare.\n"
-        "2. Ignore messages that contain no homework or action for the student/family "
-        "(e.g. thank-you notes or purely informational announcements).\n"
+        "1. Extract ONLY actual school homework, study tasks, exam prep, reading/song/vocabulary "
+        "assignments, forms to sign, or items the student must bring, assigned by a teacher.\n"
+        "2. Ignore messages sent by parents/guardians, conversational replies without new "
+        "teacher-assigned homework, thank-you notes, or purely informational notices.\n"
         "3. A single message or entry may contain multiple tasks for different days; "
         "output one object per distinct task.\n"
         "4. Resolve relative dates (like 'imorgon', 'huomenna', 'v. 49 tisdag', "
@@ -129,22 +130,13 @@ def _extract_raw_tasks(response: Any) -> list[dict[str, Any]]:
     return [item for item in parsed if isinstance(item, dict)]
 
 
-async def async_extract_homework_tasks(
+async def _extract_batch(
     hass: HomeAssistant,
     ai_task_entity_id: str,
     student_name: str,
     today: date,
     items: list[HomeworkSourceItem],
 ) -> list[dict[str, Any]]:
-    """Call Home Assistant's generic ai_task.generate_data to extract homework tasks."""
-    if not items:
-        return []
-
-    if not hass.services.has_service(AI_TASK_DOMAIN, AI_TASK_SERVICE_GENERATE_DATA):
-        raise HomeAssistantError(
-            "Home Assistant's ai_task integration is not available"
-        )
-
     service_data: dict[str, Any] = {
         "task_name": f"wilma_homework_{student_name.lower().replace(' ', '_')}",
         "entity_id": ai_task_entity_id,
@@ -213,6 +205,31 @@ async def async_extract_homework_tasks(
     return extracted
 
 
+async def async_extract_homework_tasks(
+    hass: HomeAssistant,
+    ai_task_entity_id: str,
+    student_name: str,
+    today: date,
+    items: list[HomeworkSourceItem],
+) -> list[dict[str, Any]]:
+    """Call Home Assistant's generic ai_task.generate_data to extract homework tasks."""
+    if not items:
+        return []
+
+    if not hass.services.has_service(AI_TASK_DOMAIN, AI_TASK_SERVICE_GENERATE_DATA):
+        raise HomeAssistantError(
+            "Home Assistant's ai_task integration is not available"
+        )
+
+    extracted: list[dict[str, Any]] = []
+    for offset in range(0, len(items), MAX_AI_ITEMS_PER_CALL):
+        chunk = items[offset : offset + MAX_AI_ITEMS_PER_CALL]
+        extracted.extend(
+            await _extract_batch(hass, ai_task_entity_id, student_name, today, chunk)
+        )
+    return extracted
+
+
 def _task_sort_key(task: dict[str, Any]) -> tuple[int, str, str, str]:
     due = task.get("due_date")
     source_date = str(task.get("source_date") or "")
@@ -251,7 +268,9 @@ def merge_and_prune_tasks(
 
 
 def is_upcoming_task(task: dict[str, Any], today: date) -> bool:
-    """Whether a task counts as currently active/upcoming."""
+    """Whether an active (not done) task counts as currently upcoming."""
+    if task.get("done"):
+        return False
     today_iso = today.isoformat()
     due = task.get("due_date")
     if isinstance(due, str) and due:
@@ -271,9 +290,10 @@ def summarize_homework(
     today_iso = today.isoformat()
     tomorrow_iso = (today + timedelta(days=1)).isoformat()
 
-    today_count = sum(1 for t in tasks if t.get("due_date") == today_iso)
-    tomorrow_count = sum(1 for t in tasks if t.get("due_date") == tomorrow_iso)
-    upcoming = [t for t in tasks if is_upcoming_task(t, today)]
+    active = [t for t in tasks if not t.get("done")]
+    today_count = sum(1 for t in active if t.get("due_date") == today_iso)
+    tomorrow_count = sum(1 for t in active if t.get("due_date") == tomorrow_iso)
+    upcoming = [t for t in active if is_upcoming_task(t, today)]
 
     grouped: dict[str, list[dict[str, Any]]] = {}
     for task in upcoming:

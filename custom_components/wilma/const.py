@@ -114,3 +114,4 @@ STORAGE_VERSION = 1
 SERVICE_LIST_MESSAGES = "list_messages"
 SERVICE_GET_MESSAGE = "get_message"
 SERVICE_REFRESH_HOMEWORK = "refresh_homework"
+SERVICE_SET_HOMEWORK_STATUS = "set_homework_status"

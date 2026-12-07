@@ -26,6 +26,7 @@ from .const import (
     SERVICE_GET_MESSAGE,
     SERVICE_LIST_MESSAGES,
     SERVICE_REFRESH_HOMEWORK,
+    SERVICE_SET_HOMEWORK_STATUS,
 )
 from .coordinator import StudentData, WilmaConfigEntry, WilmaCoordinator
 from .entity import student_key
@@ -47,6 +48,8 @@ ATTR_OFFSET = "offset"
 ATTR_MESSAGE_ID = "message_id"
 ATTR_FORCE_REFRESH = "force_refresh"
 ATTR_REPROCESS_DAYS = "reprocess_days"
+ATTR_TASK_ID = "task_id"
+ATTR_DONE = "done"
 
 VALID_FOLDERS = tuple(folder.value for folder in MessageFolder)
 
@@ -130,6 +133,16 @@ REFRESH_HOMEWORK_SCHEMA = vol.Schema(
         vol.Optional(ATTR_REPROCESS_DAYS): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=60)
         ),
+    }
+)
+
+SET_HOMEWORK_STATUS_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_ENTITY_ID): cv.string,
+        vol.Optional(ATTR_DEVICE_ID): cv.string,
+        vol.Optional(ATTR_STUDENT): cv.string,
+        vol.Required(ATTR_TASK_ID): cv.string,
+        vol.Optional(ATTR_DONE, default=True): cv.boolean,
     }
 )
 
@@ -322,6 +335,20 @@ async def _handle_refresh_homework(call: ServiceCall) -> ServiceResponse:
         raise HomeAssistantError(f"Could not refresh Wilma homework: {err}") from err
 
 
+async def _handle_set_homework_status(call: ServiceCall) -> ServiceResponse:
+    coordinator, student = _resolve_student(call.hass, call)
+    task_id: str = call.data[ATTR_TASK_ID]
+    done: bool = call.data[ATTR_DONE]
+    try:
+        return await coordinator.async_set_homework_status(
+            student.user_id, task_id, done=done
+        )
+    except WilmaError as err:
+        raise HomeAssistantError(
+            f"Could not update Wilma homework status: {err}"
+        ) from err
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register Wilma service actions once per Home Assistant instance."""
     if not hass.services.has_service(DOMAIN, SERVICE_LIST_MESSAGES):
@@ -347,4 +374,12 @@ def async_register_services(hass: HomeAssistant) -> None:
             _handle_refresh_homework,
             schema=REFRESH_HOMEWORK_SCHEMA,
             supports_response=SupportsResponse.ONLY,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_SET_HOMEWORK_STATUS):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_SET_HOMEWORK_STATUS,
+            _handle_set_homework_status,
+            schema=SET_HOMEWORK_STATUS_SCHEMA,
+            supports_response=SupportsResponse.OPTIONAL,
         )

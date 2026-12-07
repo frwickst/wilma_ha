@@ -226,6 +226,32 @@
           "description": "Analysoi valinnaisesti uudelleen viimeisen N päivän viestit ja kotitehtävät."
         }
       }
+    },
+    "set_homework_status": {
+      "name": "Aseta kotitehtävän tila",
+      "description": "Merkitse kotitehtävä tehdyksi ja piilota se aktiiviselta listalta, tai palauta se asettamalla done arvoon false.",
+      "fields": {
+        "entity_id": {
+          "name": "Oppilaan entiteetti",
+          "description": "Mikä tahansa oppilaan Wilma-entiteetti (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "device_id": {
+          "name": "Oppilaan laite",
+          "description": "Oppilaan Wilma-laite (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "student": {
+          "name": "Oppilas",
+          "description": "Oppilaan nimi, etunimi tai Wilma-käyttäjätunnus (valinnainen, jos oppilaita on vain yksi)."
+        },
+        "task_id": {
+          "name": "Tehtävän tunniste",
+          "description": "Kotitehtävän tunniste."
+        },
+        "done": {
+          "name": "Tehty / piilotettu",
+          "description": "True piilottaa ja merkitsee tehdyksi, false palauttaa."
+        }
+      }
     }
   }
 }

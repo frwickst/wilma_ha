@@ -264,6 +264,23 @@ def _message_to_dict(message: Message, student: Role) -> dict[str, Any]:
     return data
 
 
+def _is_teacher_message(msg: dict[str, Any] | Message) -> bool:
+    """Return True when a Wilma message was sent by a teacher (not a guardian/student)."""
+    if isinstance(msg, Message):
+        if msg.sender_guardian_name or msg.sender_student_name:
+            return False
+        return msg.sender_type in (None, 1)
+    if msg.get("sender_guardian_name") or msg.get("sender_student_name"):
+        return False
+    return msg.get("sender_type") in (None, 1)
+
+
+def _with_done_flags(
+    tasks: list[dict[str, Any]], dismissed: set[str]
+) -> list[dict[str, Any]]:
+    return [{**task, "done": str(task.get("id") or "") in dismissed} for task in tasks]
+
+
 def _message_time(message: Message) -> datetime | None:
     try:
         return message.format_timestamp()
@@ -437,6 +454,7 @@ class _StudentState:
     ai_processed_message_ids: set[int] | None = None
     ai_processed_homework_keys: set[str] | None = None
     ai_homework_last_analyzed: datetime | None = None
+    dismissed_homework_ids: set[str] = field(default_factory=set)
     # Not persisted
     unread_count: int = 0
     attendance: AttendanceReport | None = None
@@ -484,6 +502,10 @@ class _StudentState:
         state.ai_homework_last_analyzed = _parse_time(
             data.get("ai_homework_last_analyzed")
         )
+        if isinstance(data.get("dismissed_homework_ids"), list):
+            state.dismissed_homework_ids = {
+                str(tid) for tid in data["dismissed_homework_ids"] if tid
+            }
         return state
 
     def to_store(self) -> dict[str, Any]:
@@ -498,6 +520,7 @@ class _StudentState:
             "bulletin_cache": {str(k): v for k, v in self.bulletin_cache.items()},
             "exam_grades": {str(k): v for k, v in self.exam_grades.items()},
             "ai_homework_tasks": self.ai_homework_tasks,
+            "dismissed_homework_ids": sorted(self.dismissed_homework_ids),
         }
         if self.ai_homework_last_analyzed is not None:
             data["ai_homework_last_analyzed"] = (
@@ -606,7 +629,15 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         """Fetch data for all students from Wilma."""
         self.partial_errors = []
         pending_ai: list[
-            tuple[Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], date]
+            tuple[
+                Role,
+                _StudentState,
+                list[HomeworkSourceItem],
+                set[int],
+                set[str],
+                set[str],
+                date,
+            ]
         ] = []
         try:
             async with self._client_lock:
@@ -630,8 +661,10 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             raise UpdateFailed(f"Error communicating with Wilma: {err}") from err
 
         # Run LLM calls outside the Wilma client lock so on-demand queries aren't blocked
-        for student, state, items, msg_ids, hw_keys, today in pending_ai:
-            await self._run_homework_ai(student, state, items, msg_ids, hw_keys, today)
+        for student, state, items, msg_ids, hw_keys, cleared_ids, today in pending_ai:
+            await self._run_homework_ai(
+                student, state, items, msg_ids, hw_keys, cleared_ids, today
+            )
 
         await self._async_save()
         return WilmaData(
@@ -701,11 +734,12 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         )
         ai_entity = self.homework_ai_entity_id
         today = datetime.now(self.timezone).date()
-        homework_tasks = (
+        raw_tasks = (
             list(state.ai_homework_tasks)
             if ai_entity
             else self._fallback_homework_tasks(state, today)
         )
+        homework_tasks = _with_done_flags(raw_tasks, state.dismissed_homework_ids)
         return StudentData(
             user_id=student.user_id or "",
             name=student.name,
@@ -1296,9 +1330,9 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         *,
         reprocess_days: int | None = None,
     ) -> tuple[
-        Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], date
+        Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], set[str], date
     ]:
-        """Collect unprocessed messages and lesson-diary homework for AI extraction."""
+        """Collect unprocessed teacher messages and lesson-diary homework for AI extraction."""
         today = client.today()
         user_id = student.user_id or ""
         is_bootstrap = state.ai_processed_message_ids is None or reprocess_days is not None
@@ -1323,8 +1357,9 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             else set(state.ai_processed_homework_keys or ())
         )
 
-        # Gather candidate message dicts (fetching lookback window on bootstrap/reprocess)
+        # Gather candidate teacher messages (skip parent/guardian/student messages)
         candidate_messages: list[dict[str, Any]] = []
+        skipped_msg_ids: set[int] = set()
         if is_bootstrap:
             try:
                 listed = await client.get_messages(user_id=user_id)
@@ -1334,11 +1369,20 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                 self._partial_failure("messages for AI homework", student, err)
                 listed = []
 
-            recent = [
+            recent_all = [
                 m
                 for m in listed
                 if (t := _message_time(m)) is not None and t >= cutoff_dt
-            ][:MAX_HOMEWORK_AI_BOOTSTRAP_MESSAGES]
+            ]
+            recent: list[Message] = []
+            for msg in recent_all:
+                if not _is_teacher_message(msg):
+                    skipped_msg_ids.add(msg.id)
+                    continue
+                recent.append(msg)
+                if len(recent) >= MAX_HOMEWORK_AI_BOOTSTRAP_MESSAGES:
+                    break
+
             missing: list[Message] = []
             for msg in recent:
                 if msg.id in processed_msgs:
@@ -1368,18 +1412,22 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                 if msg.id in processed_msgs:
                     continue
                 cached = self._cached_message(state, msg.id)
-                if cached is not None:
+                if cached is not None and _is_teacher_message(cached):
                     candidate_messages.append(cached)
         else:
             for stored in state.messages:
                 msg_id = stored.get("id")
                 if not isinstance(msg_id, int) or msg_id in processed_msgs:
                     continue
+                if not _is_teacher_message(stored):
+                    skipped_msg_ids.add(msg_id)
+                    continue
                 if stored.get("content_markdown") or stored.get("subject"):
                     candidate_messages.append(stored)
 
         items: list[HomeworkSourceItem] = []
-        new_msg_ids: set[int] = set()
+        new_msg_ids: set[int] = set(skipped_msg_ids)
+        cleared_source_ids: set[str] = {str(mid) for mid in skipped_msg_ids}
         for msg_data in candidate_messages:
             msg_id = int(msg_data["id"])
             new_msg_ids.add(msg_id)
@@ -1418,7 +1466,15 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                     )
                 )
 
-        return student, state, items, new_msg_ids, new_hw_keys, today
+        return (
+            student,
+            state,
+            items,
+            new_msg_ids,
+            new_hw_keys,
+            cleared_source_ids,
+            today,
+        )
 
     async def _run_homework_ai(
         self,
@@ -1427,6 +1483,7 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         items: list[HomeworkSourceItem],
         new_msg_ids: set[int],
         new_hw_keys: set[str],
+        cleared_source_ids: set[str],
         today: date,
     ) -> None:
         """Run AI extraction on prepared items and merge into persisted state."""
@@ -1435,12 +1492,13 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             return
 
         if not items:
-            if state.ai_processed_message_ids is None:
-                state.ai_processed_message_ids = set()
+            state.ai_processed_message_ids = (
+                set(state.ai_processed_message_ids or ()) | new_msg_ids
+            )
             if state.ai_processed_homework_keys is None:
                 state.ai_processed_homework_keys = set()
             state.ai_homework_tasks = merge_and_prune_tasks(
-                state.ai_homework_tasks, [], set(), today
+                state.ai_homework_tasks, [], cleared_source_ids, today
             )
             return
 
@@ -1454,7 +1512,7 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             self.partial_errors.append(message)
             return
 
-        replaced_ids = {item.source_id for item in items}
+        replaced_ids = {item.source_id for item in items} | cleared_source_ids
         state.ai_homework_tasks = merge_and_prune_tasks(
             state.ai_homework_tasks, extracted, replaced_ids, today
         )
@@ -1481,7 +1539,13 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
         ai_entity = self.homework_ai_entity_id
         today = datetime.now(self.timezone).date()
         prepared: tuple[
-            Role, _StudentState, list[HomeworkSourceItem], set[int], set[str], date
+            Role,
+            _StudentState,
+            list[HomeworkSourceItem],
+            set[int],
+            set[str],
+            set[str],
+            date,
         ] | None = None
         try:
             async with self._client_lock:
@@ -1498,12 +1562,12 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
             raise
 
         if prepared is not None:
-            p_student, p_state, items, msg_ids, hw_keys, p_today = prepared
+            p_student, p_state, items, msg_ids, hw_keys, cleared_ids, p_today = prepared
             if items:
                 extracted = await async_extract_homework_tasks(
                     self.hass, ai_entity or "", p_student.name, p_today, items
                 )
-                replaced_ids = {item.source_id for item in items}
+                replaced_ids = {item.source_id for item in items} | cleared_ids
                 p_state.ai_homework_tasks = merge_and_prune_tasks(
                     p_state.ai_homework_tasks, extracted, replaced_ids, p_today
                 )
@@ -1515,8 +1579,11 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                 )
                 p_state.ai_homework_last_analyzed = dt_util.utcnow()
             else:
+                p_state.ai_processed_message_ids = (
+                    set(p_state.ai_processed_message_ids or ()) | msg_ids
+                )
                 p_state.ai_homework_tasks = merge_and_prune_tasks(
-                    p_state.ai_homework_tasks, [], set(), p_today
+                    p_state.ai_homework_tasks, [], cleared_ids, p_today
                 )
 
         await self._async_save()
@@ -1530,11 +1597,12 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                 )
             )
 
-        tasks = (
+        raw_tasks = (
             list(state.ai_homework_tasks)
             if ai_entity
             else self._fallback_homework_tasks(state, today)
         )
+        tasks = _with_done_flags(raw_tasks, state.dismissed_homework_ids)
         summary = summarize_homework(tasks, today)
         return {
             ATTR_STUDENT_ID: user_id,
@@ -1547,6 +1615,58 @@ class WilmaCoordinator(DataUpdateCoordinator[WilmaData]):
                 else None
             ),
             "tasks": tasks,
+            **summary,
+        }
+
+    async def async_set_homework_status(
+        self,
+        user_id: str,
+        task_id: str,
+        *,
+        done: bool = True,
+    ) -> dict[str, Any]:
+        """Mark a homework task as done/hidden (or restore it), persisted in HA storage."""
+        student = self._student_role(user_id)
+        state = self._states.get(user_id)
+        if student is None or state is None:
+            raise WilmaError(f"Unknown student: {user_id}")
+
+        cleaned_id = task_id.strip()
+        if done:
+            state.dismissed_homework_ids.add(cleaned_id)
+            if len(state.dismissed_homework_ids) > 500:
+                # Keep active task IDs and drop oldest excess
+                active_ids = {str(t.get("id") or "") for t in state.ai_homework_tasks}
+                extras = sorted(state.dismissed_homework_ids - active_ids)
+                for stale in extras[: len(state.dismissed_homework_ids) - 500]:
+                    state.dismissed_homework_ids.discard(stale)
+        else:
+            state.dismissed_homework_ids.discard(cleaned_id)
+
+        await self._async_save()
+        if self.data is not None:
+            self.async_set_updated_data(
+                WilmaData(
+                    students={
+                        s.user_id or "": self._student_data(s) for s in self.students
+                    },
+                    last_update=self.data.last_update,
+                )
+            )
+
+        today = datetime.now(self.timezone).date()
+        raw_tasks = (
+            list(state.ai_homework_tasks)
+            if self.homework_ai_entity_id
+            else self._fallback_homework_tasks(state, today)
+        )
+        tasks = _with_done_flags(raw_tasks, state.dismissed_homework_ids)
+        summary = summarize_homework(tasks, today)
+        return {
+            ATTR_STUDENT_ID: user_id,
+            ATTR_STUDENT_NAME: student.name,
+            "task_id": cleaned_id,
+            "done": done,
             **summary,
         }
 

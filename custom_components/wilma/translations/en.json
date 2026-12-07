@@ -226,6 +226,32 @@
           "description": "Optionally re-analyze all messages and homework from the last N days."
         }
       }
+    },
+    "set_homework_status": {
+      "name": "Set homework task status",
+      "description": "Mark a homework task as done/hidden so it no longer appears in active homework lists, or set done to false to restore it.",
+      "fields": {
+        "entity_id": {
+          "name": "Student entity",
+          "description": "Any Wilma entity belonging to the student (optional when only one student is configured)."
+        },
+        "device_id": {
+          "name": "Student device",
+          "description": "The student's Wilma device (optional when only one student is configured)."
+        },
+        "student": {
+          "name": "Student",
+          "description": "Student name, first name, or Wilma user ID (optional when only one student is configured)."
+        },
+        "task_id": {
+          "name": "Task ID",
+          "description": "ID of the homework task."
+        },
+        "done": {
+          "name": "Done / hidden",
+          "description": "True to check off and hide the task, false to restore it."
+        }
+      }
     }
   }
 }

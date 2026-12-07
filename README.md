@@ -301,7 +301,8 @@ Two response-returning actions let automations, scripts, voice assistants and da
 
 - **`wilma.list_messages`** — Lists and filters a student's messages **without marking any as read**. Supports `entity_id`, `device_id`, or `student` (optional when only one student is configured), `folder` (`inbox`, `archive`, `outbox`, `drafts`, `appointments`), `only_unread`, `date` (`YYYY-MM-DD`), `after`, `before`, `sender`, `search` (subject, sender, and locally cached body text), `has_replies`, `is_event`, `limit` (default `20`), and `offset`.
 - **`wilma.get_message`** — Returns the full body (`content_html`, `content_markdown`), recipients and replies of a message by `message_id`. Uses the local cache first; fetching an uncached message (or setting `force_refresh: true`) reads it from Wilma and marks it as read there.
-- **`wilma.refresh_homework`** — Checks for new messages and lesson-diary homework, runs AI extraction when an `ai_task` entity is configured, and returns the updated daily `tasks` and `summary_markdown`. Pass `reprocess_days` (e.g. `14`) to re-analyze recent items.
+- **`wilma.refresh_homework`** — Checks for new teacher messages and lesson-diary homework, runs AI extraction when an `ai_task` entity is configured, and returns the updated daily `tasks` and `summary_markdown`. Pass `reprocess_days` (e.g. `14`) to re-analyze recent items.
+- **`wilma.set_homework_status`** — Marks a homework task (`task_id`) as `done: true` (checked off and hidden from active lists and counts) or `done: false` to restore it. Persisted across restarts.
 
 ```yaml
 # Example: send a daily homework digest at 07:00 and 16:00
